@@ -1,96 +1,88 @@
-#! /bin/bash
+#!/usr/bin/env bash
 
+set -u -o pipefail
 
-# VARIABLES ###################################################################
-_USER=${SUDO_USER:-$(logname)}
-_HOME=$(eval echo ~${_USER})
-_KEYDIR="${_HOME}/.scrypt"
+# --- locate self and load shared helpers ------------------------------------
+_BASEDIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=lib.sh
+. "${_BASEDIR}/lib.sh"
 
-# Set path variables
-_CURRDIR="$(pwd)"
-_SOURCE="${BASH_SOURCE[0]}"
-while [ -h "$_SOURCE" ]; do
-  _BASEDIR="$( cd -P "$( dirname "$_SOURCE" )" >/dev/null 2>&1 && pwd )"
-  _SOURCE="$(readlink "$_SOURCE")"
-  [[ $_SOURCE != /* ]] && _SOURCE="$_BASEDIR/$_SOURCE"
-done
-_BASEDIR="$( cd -P "$( dirname "$_SOURCE" )" >/dev/null 2>&1 && pwd )"
-
-
-# FUNCTION DEFINITION #########################################################
-# Displays help message
-display_help(){
-    local MESSAGE=$1
-    [ ! -z "${MESSAGE}" ] && echo "${MESSAGE}"
-    cat <<EOF
-
+# --- constants / defaults ---------------------------------------------------
+_USAGE="
     Usage:  $0 <keyname> COMMAND OPTIONS...
 
             For command and option reference,
-            see libsecret's secret-tool docs.
-EOF
+            see libsecret's secret-tool docs."
+
+
+# --- functions ---------------------------------------------------------------
+# All commands take secret-tool's own argv: <command> [options...]
+cmd_store(){
+    cat | "${_BASEDIR}/scrypt" "${_NAME}" encrypt | secret-tool "$@"
+    # BUG M2, fixed in a later step: only secret-tool's status counts
+    if [[ "${PIPESTATUS[2]}" -ne 0 ]]; then
+        exit 1
+    fi
+    exit 0
 }
 
-# Displays error message
-display_error(){
-    cat <<< "ERROR: $@" 1>&2;
+cmd_lookup(){
+    secret-tool "$@" | "${_BASEDIR}/scrypt" "${_NAME}" decrypt 2> /dev/null
+    # BUG M2, fixed in a later step: only scrypt's status counts
+    if [[ "${PIPESTATUS[1]}" -ne 0 ]]; then
+        error "Lookup FAILED... bad lookup params?"
+        exit 1
+    fi
+    exit 0
+}
+
+cmd_passthrough(){
+    if ! secret-tool "$@"; then
+        exit 1
+    fi
+    exit 0
 }
 
 
-# PARSE CLI ARGUMENTS #########################################################
-_NAME=$1
-_COMMAND=$2
+main(){
+    case "${1:-}" in
+    -h|--help) usage --help ;;
+    esac
 
-# Name parameter
-[ -z "${_NAME}" ] && {
-    display_help "Obligatory key 'name' parameter is missing."
-    exit 1
-}
+    resolve_user_home || exit 1
+    _KEYDIR="${_HOME}/.scrypt"
 
-# Command parameter
-case $_COMMAND in
-    store|lookup|clear|search)
-        ;;
+    _NAME="${1:-}"
+    _COMMAND="${2:-}"
+
+    if [[ -z "${_NAME}" ]]; then
+        usage "Obligatory key 'name' parameter is missing."
+    fi
+    require_valid_name "${_NAME}"
+
+    case "${_COMMAND}" in
+    store|lookup|clear|search) ;;
     *)
-        display_error "Command not recognized."
+        error "Command not recognized."
         exit 1
         ;;
-esac
+    esac
 
+    require_cmd sshcrypt
 
-# CHECK DEPENDENCIES ##########################################################
-# sshcrypt
-which sshcrypt &> /dev/null || {
-    display_help "sshcrypt not found in PATH."
-    exit 1
-}
-
-## keyfile
-_KEYFILE="${_KEYDIR}/${_NAME}.scryptkey"
-test -f "${_KEYFILE}" || {
-    display_error "Keyfile not found for '${_NAME}'."
-    exit 1
-}
-
-# MAIN ########################################################################
-
-[[ "${_COMMAND}" == "store" ]] && {
-    cat | "${_BASEDIR}/scrypt" "${_NAME}" encrypt | secret-tool "${@:2}" || exit 1
-}
-
-[[ "${_COMMAND}" == "lookup" ]] && {
-    secret-tool "${@:2}" | "${_BASEDIR}/scrypt" "${_NAME}" decrypt 2> /dev/null || {
-        display_error "Lookup FAILED... bad lookup params?"
+    _KEYFILE="${_KEYDIR}/${_NAME}.scryptkey"
+    if [[ ! -f "${_KEYFILE}" ]]; then
+        error "Keyfile not found for '${_NAME}'."
         exit 1
-    }
+    fi
+
+    case "${_COMMAND}" in
+    store) cmd_store "${@:2}" ;;
+    lookup) cmd_lookup "${@:2}" ;;
+    clear|search) cmd_passthrough "${@:2}" ;;
+    esac
 }
 
-[[ "${_COMMAND}" == "clear" ]] && {
-    secret-tool "${@:2}" || exit 1
-}
 
-[[ "${_COMMAND}" == "search" ]] && {
-    secret-tool "${@:2}" || exit 1
-}
-
-exit 0
+# --- main --------------------------------------------------------------------
+main "$@"

@@ -1,153 +1,138 @@
-#! /bin/bash
+#!/usr/bin/env bash
 
+set -u -o pipefail
 
-# VARIABLES ###################################################################
-#_USER=${SUDO_USER}
-_USER="${SUDO_USER:-$(logname)}"
-_HOME=$(eval echo ~${_USER})
-_KEYDIR="${_HOME}/.scrypt"
+# --- locate self and load shared helpers ------------------------------------
+_BASEDIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=lib.sh
+. "${_BASEDIR}/lib.sh"
 
-
-# FUNCTION DEFINITION #########################################################
-# Displays help message
-display_help(){
-    local MESSAGE=$1
-    [ ! -z "${MESSAGE}" ] && echo "${MESSAGE}"
-    cat <<EOF
-
+# --- constants / defaults ---------------------------------------------------
+_USAGE="
     Usage:  $0 KEYNAME setup|test|encrypt|decrypt
 
             $0 KEYNAME encrypt|decrypt [filename]
-            When no data is being piped, checks for filename argument.
-EOF
+            When no data is being piped, checks for filename argument."
+
+
+# --- functions ---------------------------------------------------------------
+# 64 random printable characters. tr runs in a process substitution so its
+# SIGPIPE (head stops reading) cannot fail a pipeline under pipefail.
+random_password(){
+    head -c 64 < <(tr -dc 'A-Za-z0-9!"#$%&'\''()*+,-./:;<=>?@[\]^_`{|}~' < /dev/urandom)
 }
 
-# Displays error message
-display_error(){
-    cat <<< "ERROR: $@" 1>&2;
+# Fails unless the agent can decrypt the key file.
+check_agent(){
+    if ! sshcrypt agent-decrypt < "${_KEYFILE}" &> /dev/null; then
+        error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
+        exit 1
+    fi
 }
 
-
-# PARSE CLI ARGUMENTS #########################################################
-# setup <name>
-_NAME=$1
-_COMMAND=$2
-_OPTIONAL_FILE=$3
-
-
-[ -z "${_NAME}" ] && {
-    display_help "obligatory key 'name' parameter is missing."
-    exit 1
-} || _KEYFILE="${_KEYDIR}/${_NAME}.scryptkey"
-
-
-case $_COMMAND in
-setup|test|encrypt|decrypt)
-;;
-*)
-    display_help "Unrecognized command."
-    exit 1
-;;
-esac
-
-
-# CHECK DEPENDENCIES ##########################################################
-# sshcrypt
-which sshcrypt &> /dev/null || {
-    display_help "sshcrypt not found in PATH."
-    exit 1
-}
-
-
-# MAIN ########################################################################
-[[ "${_COMMAND}" == "setup" ]] && {
-    # Assure masterkey existence
-    test -f "${_KEYFILE}" || {
+cmd_setup(){
+    if [[ ! -f "${_KEYFILE}" ]]; then
         echo "Creating KEYFILE ${_KEYFILE}"
         mkdir -p "${_KEYDIR}"
-        tr -dc 'A-Za-z0-9!"#$%&'\''()*+,-./:;<=>?@[\]^_`{|}~' < /dev/urandom | head -c 64 | sshcrypt agent-encrypt > "${_KEYFILE}" || {
-            display_help "FAILED TO CREATE KEY ${_NAME}."
+        if ! random_password | sshcrypt agent-encrypt > "${_KEYFILE}"; then
+            printf '%s\n%s\n' "FAILED TO CREATE KEY ${_NAME}." "${_USAGE}" >&2
             cat "${_KEYFILE}"
             rm -f "${_KEYFILE}"
             exit 1
-        }
-    }
+        fi
+    fi
+    exit 0
 }
 
-[[ "${_COMMAND}" == "test" ]] && {
-    # Check (encrypted) keyfile existence
-    test -f "${_KEYFILE}" || {
-        display_error "Encrypted keyfile not found."
+cmd_test(){
+    if [[ ! -f "${_KEYFILE}" ]]; then
+        error "Encrypted keyfile not found."
         exit 1
-    }
+    fi
+    check_agent
 
-    # Verify sshcrypt sshkey
-    sshcrypt agent-decrypt < ${_KEYFILE} &> /dev/null || {
-        display_error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
-        exit 1
-    }
-
-    tr -dc 'A-Za-z0-9!"#$%&'\''()*+,-./:;<=>?@[\]^_`{|}~' < /dev/urandom | head -c 64 | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < ${_KEYFILE})" | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < ${_KEYFILE})" && {
+    if random_password | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"; then
         echo "Keyfile is ok!"
         exit 0
-    } || {
-        display_error "Could not encrypt/decrypt... Using the correct key?"
-        exit 1
-    }
+    fi
+    error "Could not encrypt/decrypt... Using the correct key?"
+    exit 1
 }
 
-[[ "${_COMMAND}" == "encrypt" ]] && {
-    # Check (encrypted) keyfile existence
-    test -f "${_KEYFILE}" || {
-        display_error "Encrypted keyfile not found."
+cmd_encrypt(){
+    if [[ ! -f "${_KEYFILE}" ]]; then
+        error "Encrypted keyfile not found."
         exit 1
-    }
+    fi
+    check_agent
 
-    # Verify sshcrypt sshkey
-    sshcrypt agent-decrypt < ${_KEYFILE} &> /dev/null || {
-        display_error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
-        exit 1
-    }
-
-    # Check to see if a pipe exists on stdin.
-    if [ -p /dev/stdin ]; then
-        cat | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < ${_KEYFILE})" || {
-            display_error "Could not encrypt/decrypt... Using the correct key?"
-            exit 1
-        }
-    else
-        # Checking to ensure a filename was specified and that it exists
-        if [ -f "${_OPTIONAL_FILE}" ]; then
-            cat ${_OPTIONAL_FILE} | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < ${_KEYFILE})" || {
-                display_error "Could not encrypt/decrypt... Using the correct key?"
-                exit 1
-            }
-        else
-            display_error "No input given! Nothing was piped and no filename was provided..."
+    # Input: a pipe on stdin, else the filename argument.
+    if [[ -p /dev/stdin ]]; then
+        if ! sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"; then
+            error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
-    fi
-}
-
-[[ "${_COMMAND}" == "decrypt" ]] && {
-    # Verify sshcrypt sshkey
-    sshcrypt agent-decrypt < ${_KEYFILE} &> /dev/null || {
-        display_error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
-        exit 1
-    }
-
-    # Check to see if a pipe exists on stdin.
-    if [ -p /dev/stdin ]; then
-        cat | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < ${_KEYFILE})"
-    else
-        # Checking to ensure a filename was specified and that it exists
-        if [ -f "${_OPTIONAL_FILE}" ]; then
-            cat ${_OPTIONAL_FILE} | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < ${_KEYFILE})"
-        else
-            display_error "No input given! Nothing was piped and no filename was provided..."
+    elif [[ -f "${_OPTIONAL_FILE}" ]]; then
+        if ! sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" < "${_OPTIONAL_FILE}"; then
+            error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
+    else
+        error "No input given! Nothing was piped and no filename was provided..."
+        exit 1
     fi
+    exit 0
 }
 
-exit 0
+cmd_decrypt(){
+    check_agent
+
+    # Input: a pipe on stdin, else the filename argument.
+    if [[ -p /dev/stdin ]]; then
+        sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"
+    elif [[ -f "${_OPTIONAL_FILE}" ]]; then
+        sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" < "${_OPTIONAL_FILE}"
+    else
+        error "No input given! Nothing was piped and no filename was provided..."
+        exit 1
+    fi
+    exit 0  # BUG M2, fixed in a later step: the decrypt status is ignored
+}
+
+
+main(){
+    case "${1:-}" in
+    -h|--help) usage --help ;;
+    esac
+
+    resolve_user_home || exit 1
+    _KEYDIR="${_HOME}/.scrypt"
+
+    _NAME="${1:-}"
+    _COMMAND="${2:-}"
+    _OPTIONAL_FILE="${3:-}"
+
+    if [[ -z "${_NAME}" ]]; then
+        usage "obligatory key 'name' parameter is missing."
+    fi
+    require_valid_name "${_NAME}"
+    _KEYFILE="${_KEYDIR}/${_NAME}.scryptkey"
+
+    case "${_COMMAND}" in
+    setup|test|encrypt|decrypt) ;;
+    *) usage "Unrecognized command." ;;
+    esac
+
+    require_cmd sshcrypt
+
+    case "${_COMMAND}" in
+    setup) cmd_setup ;;
+    test) cmd_test ;;
+    encrypt) cmd_encrypt ;;
+    decrypt) cmd_decrypt ;;
+    esac
+}
+
+
+# --- main --------------------------------------------------------------------
+main "$@"

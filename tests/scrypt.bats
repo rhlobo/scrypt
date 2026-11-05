@@ -1,11 +1,12 @@
 #!/usr/bin/env bats
-# Until the scripts honour _HOME, they resolve the home as `eval echo ~` with
-# an empty user (logname fails in the sandbox), which is the sandbox $HOME.
+# The user is "alice" (SUDO_USER), resolved by the getent stub to a home
+# inside the sandbox.
 load helpers
 
 setup(){
     setup_env
-    K="${HOME}/.scrypt"
+    export SUDO_USER=alice FAKE_USERS="alice bob"
+    K="${T}/home-alice/.scrypt"
 }
 
 key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
@@ -116,4 +117,37 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_status 1
     grep -Fq "No such file or directory" <<< "${stderr}"
     grep -Fq "Does ssh-agent have the identity loaded?" <<< "${stderr}"
+}
+
+@test "scrypt: an inherited _USER is honoured" {
+    export _USER=bob
+    run_script scrypt k setup
+    assert_status 0
+    [ -s "${T}/home-bob/.scrypt/k.scryptkey" ]
+}
+
+@test "scrypt: an inherited _HOME is honoured" {
+    export _HOME="${T}/elsewhere"
+    run_script scrypt k setup
+    assert_status 0
+    [ -s "${T}/elsewhere/.scrypt/k.scryptkey" ]
+}
+
+@test "scrypt family: names that are not plain are rejected" {
+    for s in scrypt secretcrypt sscrypt; do
+        run_script "${s}" 'a/b' setup
+        assert_status 1
+        assert_output_has "must be a plain name"
+    done
+    [ ! -e "${T}/home-alice/.scrypt" ]
+}
+
+@test "scrypt family: -h and --help exit 0" {
+    for s in scrypt secretcrypt sscrypt; do
+        for o in -h --help; do
+            run_script "${s}" "${o}"
+            assert_status 0
+            assert_output_has "Usage:"
+        done
+    done
 }

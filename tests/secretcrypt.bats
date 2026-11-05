@@ -3,7 +3,8 @@ load helpers
 
 setup(){
     setup_env
-    K="${HOME}/.scrypt"
+    export SUDO_USER=alice FAKE_USERS="alice bob"
+    K="${T}/home-alice/.scrypt"
     mkdir -p "${K}"
     printf 'masterblob' > "${K}/k.scryptkey"
 }
