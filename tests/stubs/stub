@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Test stub dispatcher. Every tool in tests/stubs/bin/ is a symlink to this
+# file; it logs its argv to $STUBLOG and fakes the tool's behaviour from env
+# variables. It never calls the real tool.
+name=$(basename "$0")
+log(){ printf '%s\n' "$*" >> "${STUBLOG:?STUBLOG not set}"; }
+log "[$name] $*"
+
+case "$name" in
+cryptsetup)
+    if [ ! -t 0 ]; then
+        log "[cryptsetup-stdin] $(timeout 5 od -An -c | tr -s ' ' | head -3 | tr '\n' ' ')"
+    fi
+    rc=${CS_RC:-0}
+    args=("$@")
+    for i in "${!args[@]}"; do
+        case "${args[$i]}" in
+        luksClose|close)
+            if [ "$rc" -eq 0 ] && [ -n "${_DCRYPT_MAPPER_DIR:-}" ]; then
+                rm -f "${_DCRYPT_MAPPER_DIR}/${args[$((i + 1))]}"
+            fi
+            ;;
+        luksOpen|open)
+            if [ "$rc" -eq 0 ] && [ "${CS_CREATE_MAPPER:-0}" = 1 ] && [ -n "${_DCRYPT_MAPPER_DIR:-}" ]; then
+                : > "${_DCRYPT_MAPPER_DIR}/${args[$((i + 2))]}"
+            fi
+            ;;
+        esac
+    done
+    exit "$rc"
+    ;;
+mount) exit "${MOUNT_RC:-0}" ;;
+umount) exit "${UMOUNT_RC:-0}" ;;
+mountpoint) exit "${MP_RC:-1}" ;;
+chown) exit "${CHOWN_RC:-0}" ;;
+blkid)
+    if [ "${1:-}" = -s ]; then
+        if [ -n "${BLKID_UUID:-}" ]; then
+            printf '%s\n' "$BLKID_UUID"
+            exit 0
+        fi
+        exit 2
+    fi
+    if [ -n "${BLKID_OUT+x}" ]; then
+        printf '%s\n' "$BLKID_OUT"
+    else
+        printf '%s\n' \
+            '/dev/sdy1: UUID="3333-4444" TYPE="crypto_LUKS" PARTUUID="a1b2c3d4-01"' \
+            '/dev/sdz1: UUID="1111-2222" TYPE="ext4"'
+    fi
+    ;;
+ssh-add)
+    if [ -z "${SSH_AUTH_SOCK:-}" ]; then
+        echo "Could not open a connection to your authentication agent." >&2
+        exit 2
+    fi
+    printf '%b' "${SSHADD_OUT-256 SHA256:aaaa k1 (ED25519)\n256 SHA256:bbbb k2 (ED25519)\n}"
+    ;;
+sshcrypt)
+    case "${1:-}" in
+    agent-encrypt) [ "${SC_AGENT_ENC_RC:-0}" -eq 0 ] || { cat >/dev/null; printf 'PARTIAL'; echo "stub: agent-encrypt failed" >&2; exit "$SC_AGENT_ENC_RC"; }; cat ;;
+    agent-decrypt) [ "${SC_AGENT_DEC_RC:-0}" -eq 0 ] || { cat >/dev/null; echo "stub: agent-decrypt failed" >&2; exit "$SC_AGENT_DEC_RC"; }; cat ;;
+    encrypt)
+        [ "${2:-}" = -p ] || exit 2
+        [ "${SC_ENC_RC:-0}" -eq 0 ] || { cat >/dev/null; echo "stub: encrypt failed" >&2; exit "$SC_ENC_RC"; }
+        cat
+        ;;
+    decrypt)
+        [ "${2:-}" = -p ] || exit 2
+        cat >/dev/null
+        [ "${SC_DEC_RC:-0}" -eq 0 ] || { echo "stub: decrypt failed" >&2; exit "$SC_DEC_RC"; }
+        if [ "${SC_DEC_PASSTHRU:-0}" = 1 ]; then
+            printf 'PLAINTEXT'
+        else
+            printf '%s' "${SC_DEC_OUT-DECRYPTED}"
+        fi
+        ;;
+    *) exit 2 ;;
+    esac
+    ;;
+secret-tool)
+    case "${1:-}" in
+    store) log "[secret-tool-stdin] $(cat)" ;;
+    lookup) [ "${ST_RC:-0}" -eq 0 ] || exit "$ST_RC"; printf '%s' "${ST_OUT-CIPHERTEXT}" ;;
+    esac
+    exit "${ST_RC:-0}"
+    ;;
+runuser)
+    # runuser -u USER -- cmd args...
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    shift
+    exec "$@"
+    ;;
+su)
+    # su USER -c STRING
+    exec bash -c "$3"
+    ;;
+logname)
+    if [ -n "${FAKE_LOGNAME:-}" ]; then
+        echo "$FAKE_LOGNAME"
+    else
+        echo "logname: no login name" >&2
+        exit 1
+    fi
+    ;;
+getent)
+    # getent passwd USER, only for users listed in $FAKE_USERS
+    for u in ${FAKE_USERS:-}; do
+        if [ "${1:-}" = passwd ] && [ "${2:-}" = "$u" ]; then
+            echo "$u:x:1000:1000::${BATS_TEST_TMPDIR:?}/home-$u:/bin/sh"
+            exit 0
+        fi
+    done
+    exit 2
+    ;;
+sudo|doas|losetup)
+    echo "STUB: $name must never be called from the test suite" >&2
+    exit 99
+    ;;
+*) exit 0 ;;
+esac
