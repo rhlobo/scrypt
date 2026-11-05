@@ -112,11 +112,11 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     [ -z "${output}" ]
 }
 
-@test "scrypt: decrypt without a key leaks a shell redirection error (BUG L6)" {
+@test "scrypt: decrypt without a key says so, without a shell error (fixed L6)" {
     run_pipe --separate-stderr ct scrypt k decrypt
     assert_status 1
-    grep -Fq "No such file or directory" <<< "${stderr}"
-    grep -Fq "Does ssh-agent have the identity loaded?" <<< "${stderr}"
+    [ "${stderr}" = "ERROR: Encrypted keyfile not found." ]
+    assert_log_not '^\[sshcrypt\]'
 }
 
 @test "scrypt: an inherited _USER is honoured" {

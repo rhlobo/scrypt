@@ -17,3 +17,8 @@ S=(scrypt secretcrypt sscrypt)
         assert_status 1
     done
 }
+
+@test "static: secretcrypt has no dead SECRET_ATTRIBUTE check" {
+    run grep -F "SECRET_ATTRIBUTE' parameter is missing" "${REPO}/secretcrypt"
+    assert_status 1
+}

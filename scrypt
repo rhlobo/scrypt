@@ -85,6 +85,10 @@ cmd_encrypt(){
 }
 
 cmd_decrypt(){
+    if [[ ! -f "${_KEYFILE}" ]]; then
+        error "Encrypted keyfile not found."
+        exit 1
+    fi
     check_agent
 
     # Input: a pipe on stdin, else the filename argument.
