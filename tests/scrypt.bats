@@ -104,11 +104,11 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_log_has '^\[sshcrypt\] decrypt -p masterblob$'
 }
 
-@test "scrypt: decrypt failure still exits 0 (BUG M2)" {
+@test "scrypt: decrypt failure exits 1 (fixed M2)" {
     key
     export SC_DEC_RC=1
     run_pipe --separate-stderr ct scrypt k decrypt
-    assert_status 0
+    assert_status 1
     [ -z "${output}" ]
 }
 

@@ -17,23 +17,28 @@ _USAGE="
 
 # --- functions ---------------------------------------------------------------
 # All commands take secret-tool's own argv: <command> [options...]
+# The ciphertext is captured before it is stored or decrypted, so a failed
+# step never stores or decrypts a partial value. The trailing "x" keeps
+# trailing newlines that command substitution would otherwise strip.
 cmd_store(){
-    cat | "${_BASEDIR}/scrypt" "${_NAME}" encrypt | secret-tool "$@"
-    # BUG M2, fixed in a later step: only secret-tool's status counts
-    if [[ "${PIPESTATUS[2]}" -ne 0 ]]; then
+    local ct
+    if ! ct=$(cat | "${_BASEDIR}/scrypt" "${_NAME}" encrypt && printf x); then
+        die "Encryption FAILED; nothing was stored."
+    fi
+    if ! printf '%s' "${ct%x}" | secret-tool "$@"; then
         exit 1
     fi
     exit 0
 }
 
 cmd_lookup(){
-    secret-tool "$@" | "${_BASEDIR}/scrypt" "${_NAME}" decrypt 2> /dev/null
-    # BUG M2, fixed in a later step: only scrypt's status counts
-    if [[ "${PIPESTATUS[1]}" -ne 0 ]]; then
-        error "Lookup FAILED... bad lookup params?"
-        exit 1
+    local ct
+    if ct=$(secret-tool "$@" && printf x) &&
+        printf '%s' "${ct%x}" | "${_BASEDIR}/scrypt" "${_NAME}" decrypt 2> /dev/null; then
+        exit 0
     fi
-    exit 0
+    error "Lookup FAILED... bad lookup params?"
+    exit 1
 }
 
 cmd_passthrough(){

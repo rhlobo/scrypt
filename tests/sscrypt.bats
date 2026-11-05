@@ -23,11 +23,20 @@ setup(){
     assert_log_has '^\[secret-tool\] lookup attr val$'
 }
 
-@test "sscrypt: a failed decrypt exits 0 (BUG M2)" {
+@test "sscrypt: a failed decrypt fails loudly (fixed M2)" {
     export SC_DEC_RC=1
     run_script --separate-stderr sscrypt k lookup attr val
-    assert_status 0
+    assert_status 1
     [ -z "${output}" ]
+    [ "${stderr}" = "ERROR: Lookup FAILED... bad lookup params?" ]
+}
+
+@test "sscrypt: a failed lookup fails loudly and decrypts nothing (fixed M2)" {
+    export ST_RC=1
+    run_script --separate-stderr sscrypt k lookup attr val
+    assert_status 1
+    [ -z "${output}" ]
+    assert_log_not '^\[sshcrypt\] decrypt'
 }
 
 @test "sscrypt: clear and search pass through" {
@@ -43,4 +52,21 @@ setup(){
     run_script sscrypt k frob
     assert_status 1
     assert_output_has "ERROR: Command not recognized."
+}
+
+@test "sscrypt: store stores nothing when encryption fails (M2)" {
+    export SC_ENC_RC=1
+    run_pipe --separate-stderr secret sscrypt k store --label=L attr val
+    assert_status 1
+    assert_log_not '^\[secret-tool\] store'
+}
+
+@test "sscrypt: store and lookup pass the bytes through unchanged, trailing newlines included" {
+    run_pipe $'s1\n\n' sscrypt k store --label=L attr val
+    assert_status 0
+    assert_log_has '^\[secret-tool-stdin-od\] +s 1 \\n \\n *$'
+    export ST_OUT=$'c1\n\n'
+    run_script sscrypt k lookup attr val
+    assert_status 0
+    assert_log_has '^\[sshcrypt-decrypt-stdin-od\] +c 1 \\n \\n *$'
 }

@@ -67,7 +67,7 @@ sshcrypt)
         ;;
     decrypt)
         [ "${2:-}" = -p ] || exit 2
-        cat >/dev/null
+        log "[sshcrypt-decrypt-stdin-od] $(od -An -c | tr -s ' ' | tr '\n' ' ')"
         [ "${SC_DEC_RC:-0}" -eq 0 ] || { echo "stub: decrypt failed" >&2; exit "$SC_DEC_RC"; }
         if [ "${SC_DEC_PASSTHRU:-0}" = 1 ]; then
             printf 'PLAINTEXT'
@@ -80,7 +80,11 @@ sshcrypt)
     ;;
 secret-tool)
     case "${1:-}" in
-    store) log "[secret-tool-stdin] $(cat)" ;;
+    store)
+        in=$(cat; printf x)
+        log "[secret-tool-stdin] ${in%x}"
+        log "[secret-tool-stdin-od] $(printf '%s' "${in%x}" | od -An -c | tr -s ' ' | tr '\n' ' ')"
+        ;;
     lookup) [ "${ST_RC:-0}" -eq 0 ] || exit "$ST_RC"; printf '%s' "${ST_OUT-CIPHERTEXT}" ;;
     esac
     exit "${ST_RC:-0}"

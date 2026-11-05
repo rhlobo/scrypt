@@ -93,14 +93,20 @@ cmd_decrypt(){
 
     # Input: a pipe on stdin, else the filename argument.
     if [[ -p /dev/stdin ]]; then
-        sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"
+        if ! sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"; then
+            error "Could not encrypt/decrypt... Using the correct key?"
+            exit 1
+        fi
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
-        sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" < "${_OPTIONAL_FILE}"
+        if ! sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" < "${_OPTIONAL_FILE}"; then
+            error "Could not encrypt/decrypt... Using the correct key?"
+            exit 1
+        fi
     else
         error "No input given! Nothing was piped and no filename was provided..."
         exit 1
     fi
-    exit 0  # BUG M2, fixed in a later step: the decrypt status is ignored
+    exit 0
 }
 
 
