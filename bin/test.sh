@@ -11,7 +11,7 @@ if [[ ${EUID} -eq 0 ]]; then
     exit 1
 fi
 
-files=(scrypt secretcrypt sshcrypt)
+files=(scrypt secretcrypt sscrypt)
 [[ -f lib.sh ]] && files+=(lib.sh)
 rc=0
 

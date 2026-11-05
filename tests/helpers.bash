@@ -41,7 +41,7 @@ guard(){
     # The untouched scripts resolve a home with `eval echo ~user`; never let a
     # real account name reach them.
     for p in "${SUDO_USER:-}" "${DOAS_USER:-}" "${FAKE_LOGNAME:-}" "${_USER:-}"; do
-        if [ -n "${p}" ] && command -p getent passwd "${p}" >/dev/null 2>&1; then
+        if [ -n "${p}" ] && (command -p getent passwd "${p}" >/dev/null 2>&1); then
             echo "GUARD: '${p}' is a real account on this machine" >&2; return 1
         fi
     done
