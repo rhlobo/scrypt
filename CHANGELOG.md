@@ -16,3 +16,8 @@ Every behaviour change is listed here under its commit subject.
   the decryption fails, and decrypt nothing after a failed lookup.
   `secretcrypt save` and `sscrypt store` exit 1 and store nothing when
   encryption fails (they used to store an empty secret and exit 0).
+- fix: scrypt key files 0600 in a 0700 dir; test no longer prints the round-trip plaintext (BEHAVIOUR CHANGE) (M5, L5)
+  New `~/.scrypt/` directories are 0700 and new `*.scryptkey` files 0600; run
+  as root, both are chowned to the user. Existing files are not touched. A
+  failed key creation is removed without being printed. `scrypt <name> test`
+  prints only `Keyfile is ok!`.

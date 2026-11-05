@@ -24,13 +24,14 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_output_has "Unrecognized command."
 }
 
-@test "scrypt: setup creates the key file world-readable (BUG M5)" {
+@test "scrypt: setup creates the key 0600 in a 0700 directory under umask 022 (fixed M5)" {
     umask 022
     run_script scrypt k setup
     assert_status 0
     assert_output_has "Creating KEYFILE ${K}/k.scryptkey"
-    [ "$(stat -c %a "${K}")" = 755 ]
-    [ "$(stat -c %a "${K}/k.scryptkey")" = 644 ]
+    [ "$(stat -c %a "${K}")" = 700 ]
+    [ "$(stat -c %a "${K}/k.scryptkey")" = 600 ]
+    assert_log_not '^\[chown\]'
     [ -s "${K}/k.scryptkey" ]
     assert_log_has '^\[sshcrypt\] agent-encrypt$'
 }
@@ -43,12 +44,12 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_log_not '^\[sshcrypt\] agent-encrypt$'
 }
 
-@test "scrypt: test prints the round-trip plaintext before the ok line (BUG L5)" {
+@test "scrypt: test prints only the ok line (fixed L5)" {
     key
     export SC_DEC_PASSTHRU=1
     run_script --separate-stderr scrypt k test
     assert_status 0
-    [ "${output}" = "PLAINTEXTKeyfile is ok!" ]
+    [ "${output}" = "Keyfile is ok!" ]
 }
 
 @test "scrypt: test without a key exits 1" {
@@ -150,4 +151,19 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
             assert_output_has "Usage:"
         done
     done
+}
+
+@test "scrypt: a failed key creation removes the file without printing it (M5/L6)" {
+    export SC_AGENT_ENC_RC=1
+    run_script scrypt k setup
+    assert_status 1
+    assert_output_has "FAILED TO CREATE KEY k."
+    assert_output_not "PARTIAL"
+    [ ! -e "${K}/k.scryptkey" ]
+}
+
+@test "scrypt: setup as root hands the key and its directory to the user (M5)" {
+    run_root scrypt k setup
+    assert_status 0
+    assert_log_has "^\\[chown\\] alice ${K} ${K}/k.scryptkey\$"
 }

@@ -33,12 +33,13 @@ check_agent(){
 cmd_setup(){
     if [[ ! -f "${_KEYFILE}" ]]; then
         echo "Creating KEYFILE ${_KEYFILE}"
-        mkdir -p "${_KEYDIR}"
-        if ! random_password | sshcrypt agent-encrypt > "${_KEYFILE}"; then
+        if ! ( umask 077; mkdir -p "${_KEYDIR}" && random_password | sshcrypt agent-encrypt > "${_KEYFILE}" ); then
             printf '%s\n%s\n' "FAILED TO CREATE KEY ${_NAME}." "${_USAGE}" >&2
-            cat "${_KEYFILE}"
             rm -f "${_KEYFILE}"
             exit 1
+        fi
+        if [[ ${EUID} -eq 0 ]]; then
+            chown "${_USER}" "${_KEYDIR}" "${_KEYFILE}"
         fi
     fi
     exit 0
@@ -51,7 +52,7 @@ cmd_test(){
     fi
     check_agent
 
-    if random_password | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"; then
+    if random_password | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" > /dev/null; then
         echo "Keyfile is ok!"
         exit 0
     fi
