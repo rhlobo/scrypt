@@ -87,11 +87,11 @@ run_script(){
     run "${flags[@]}" "${REPO}/${script}" "$@" </dev/null
 }
 
-# Pipe $1 into a repo script: run_pipe <input> [run flags] <script> args...
+# Pipe input into a repo script: run_pipe [run flags] <input> <script> args...
 run_pipe(){
-    local input="$1"; shift
     local flags=()
     while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    local input="$1"; shift
     local script="$1"; shift
     guard || return 1
     run "${flags[@]}" bash -c 'printf "%s" "$1" | "${@:2}"' _ "${input}" "${REPO}/${script}" "$@"
