@@ -1,0 +1,89 @@
+# scrypt
+
+Small bash tools that encrypt data with a password only your ssh-agent can
+unlock, built on `sshcrypt` and libsecret's `secret-tool`:
+
+- `scrypt` keeps one random password per key name in
+  `~/.scrypt/<name>.scryptkey`, encrypted to your ssh-agent, and uses it to
+  encrypt or decrypt whatever you pipe in or name as a file.
+- `secretcrypt` stores, loads and clears scrypt-encrypted values in the
+  libsecret keyring under a fixed attribute scheme.
+- `sscrypt` passes its arguments straight to `secret-tool`, encrypting what
+  `store` saves and decrypting what `lookup` returns.
+
+## Install
+
+The scripts source `lib.sh` from the directory they really live in, following
+symlinks, and `secretcrypt`/`sscrypt` call `scrypt` from there too. Keep the
+four files together and either put that directory on `PATH` or symlink the
+scripts:
+
+```bash
+ln -s ~/dev/system/scrypt/scrypt ~/dev/system/scrypt/secretcrypt \
+      ~/dev/system/scrypt/sscrypt ~/.local/bin/
+```
+
+Requirements: bash 4.4 or newer, `sshcrypt`, an ssh-agent holding your key,
+and `secret-tool` (libsecret) for `secretcrypt` and `sscrypt`. Works on Arch
+and NixOS; nothing assumes `/bin/bash`.
+
+## Files
+
+| Path | Mode | Content |
+|---|---|---|
+| `~/.scrypt/` | 0700 | key directory |
+| `~/.scrypt/<name>.scryptkey` | 0600 | 64-character random password, encrypted to your ssh-agent |
+| keyring | | `secretcrypt` entries: label and attribute `secretscrypt: <attr>`, value attribute `secretcrypt_value`, secret = ciphertext |
+
+## Examples
+
+```bash
+scrypt mail setup                        # create ~/.scrypt/mail.scryptkey
+scrypt mail test                         # check the agent can use it
+echo 'hunter2' | scrypt mail encrypt > pw.enc
+scrypt mail decrypt pw.enc               # input from a file argument
+scrypt mail decrypt < pw.enc             # NOT accepted: input must be a pipe or a file argument
+
+echo 'hunter2' | secretcrypt mail save imap      # store encrypted in the keyring
+secretcrypt mail load imap                       # print the decrypted value
+secretcrypt mail clear imap                      # remove it
+
+echo 'tok' | sscrypt mail store --label=api service api   # any secret-tool store argv
+sscrypt mail lookup service api
+sscrypt mail search service api
+sscrypt mail clear service api
+```
+
+Key names must be plain: letters, digits, `.`, `_` and `-`, starting with a
+letter or digit. Failures exit 1: a failed `decrypt`, `load` or `lookup` says
+so, and a failed encryption stores nothing.
+
+## Security model
+
+- The per-name password is encrypted to your ssh-agent; using it needs both the
+  key file and your agent. Plaintext travels only through pipes; the keyring
+  only ever holds ciphertext.
+- Known exposure: `sshcrypt encrypt|decrypt` only accepts the password as
+  `-p <password>`. For the few milliseconds the call runs, the password is in
+  that process's argv and readable by any local user through `/proc`. Mount
+  `/proc` with `hidepid=invisible` (or `hidepid=2`) to close that window.
+  Removing it needs a different encryption tool and a key-format migration.
+- These tools are meant to run as you, with no sudo needed. The user and home
+  come from `_USER`/`_HOME` if set, else `SUDO_USER`, `DOAS_USER`, `logname` or
+  `id -un`, with the home from the passwd database. If they do run as root,
+  new key files are handed to that user.
+
+## Tests
+
+```bash
+bin/test.sh
+```
+
+This runs `bash -n`, `shellcheck` and the bats suite in `tests/`. The suite
+replaces `sshcrypt`, `secret-tool` and the other system tools with logging
+stubs on `PATH` and uses a temporary `HOME`; it never touches a real key,
+agent or keyring, and refuses to run as root. When the dcrypt repo is checked
+out next door, `tests/lib_sync.bats` checks that both copies of `lib.sh` are
+identical. Needs bats-core and shellcheck.
+
+See `CHANGELOG.md` for behaviour changes.

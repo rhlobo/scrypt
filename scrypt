@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# scrypt — encrypt and decrypt data with a per-name password that only the
+#          ssh-agent can unlock
+#
+#     Usage:  scrypt KEYNAME setup|test|encrypt|decrypt
+#
+#             scrypt KEYNAME encrypt|decrypt [filename]
+#             When no data is being piped, checks for filename argument.
+#
+# Needs:   sshcrypt; lib.sh in the same directory
+# Files:   ~/.scrypt/<name>.scryptkey (password, encrypted to the ssh-agent)
+# Root:    not required
 
 set -u -o pipefail
 

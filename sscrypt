@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# sscrypt — secret-tool with transparent scrypt encryption of stored values
+#
+#     Usage:  sscrypt <keyname> COMMAND OPTIONS...
+#
+#             For command and option reference,
+#             see libsecret's secret-tool docs.
+#
+# Needs:   secret-tool, sshcrypt; scrypt and lib.sh in the same directory
+# Files:   ~/.scrypt/<name>.scryptkey (through scrypt); keyring entries as
+#          given on the command line
+# Root:    not required
 
 set -u -o pipefail
 
