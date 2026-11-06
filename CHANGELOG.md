@@ -35,3 +35,8 @@ Every behaviour change is listed here under its commit subject.
   root, `runuser` is checked up front. Root needs `SSH_AUTH_SOCK` to
   survive sudo/doas (`Defaults env_keep += "SSH_AUTH_SOCK"`, or doas
   `setenv { SSH_AUTH_SOCK }`); as a normal user nothing changes.
+- fix: usage errors exit 2 and --help goes to stdout (BEHAVIOUR CHANGE: exit status and stream) (T5, T6)
+  A missing key name or an unknown command now prints the usage block on
+  stderr and exits 2 instead of 1 (`secretcrypt`/`sscrypt` used to print
+  only the error line), so callers can tell a bad invocation from a failed
+  operation. `-h` and `--help` print the usage on stdout.

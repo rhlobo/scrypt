@@ -52,10 +52,11 @@ setup(){
     [ "${output}" = DECRYPTED ]
 }
 
-@test "secretcrypt: unknown command and missing key file exit 1" {
+@test "secretcrypt: unknown command exits 2 with usage; missing key file exits 1 (T5)" {
     run_script secretcrypt k frob a
-    assert_status 1
+    assert_status 2
     assert_output_has "ERROR: Command not recognized."
+    assert_output_has "Usage:"
     run_script secretcrypt nokey load a
     assert_status 1
     assert_output_has "ERROR: Keyfile not found for 'nokey'."

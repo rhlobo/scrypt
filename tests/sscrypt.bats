@@ -48,10 +48,11 @@ setup(){
     assert_log_has '^\[secret-tool\] search attr val$'
 }
 
-@test "sscrypt: unknown command exits 1" {
+@test "sscrypt: unknown command exits 2 with usage (T5)" {
     run_script sscrypt k frob
-    assert_status 1
+    assert_status 2
     assert_output_has "ERROR: Command not recognized."
+    assert_output_has "Usage:"
 }
 
 @test "sscrypt: store stores nothing when encryption fails (M2)" {

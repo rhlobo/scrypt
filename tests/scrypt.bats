@@ -11,16 +11,18 @@ setup(){
 
 key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
 
-@test "scrypt: no name prints usage and exits 1" {
-    run_script scrypt
-    assert_status 1
+@test "scrypt: no name prints usage on stderr and exits 2 (T5)" {
+    run_script --separate-stderr scrypt
+    assert_status 2
+    [ -z "${output}" ]
+    output="${stderr}"
     assert_output_has "obligatory key 'name' parameter is missing."
     assert_output_has "Usage:"
 }
 
-@test "scrypt: unknown command exits 1" {
+@test "scrypt: unknown command exits 2 (T5)" {
     run_script scrypt k frob
-    assert_status 1
+    assert_status 2
     assert_output_has "Unrecognized command."
 }
 
@@ -143,12 +145,13 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     [ ! -e "${T}/home-alice/.scrypt" ]
 }
 
-@test "scrypt family: -h and --help exit 0" {
+@test "scrypt family: -h and --help exit 0 with usage on stdout (T6)" {
     for s in scrypt secretcrypt sscrypt; do
         for o in -h --help; do
-            run_script "${s}" "${o}"
+            run_script --separate-stderr "${s}" "${o}"
             assert_status 0
             assert_output_has "Usage:"
+            [ -z "${stderr}" ]
         done
     done
 }

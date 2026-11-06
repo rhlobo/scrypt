@@ -134,3 +134,25 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
         assert_status 1
     done
 }
+
+# --- usage: help on stdout, errors on stderr with exit 2 (T5, T6) --------------
+@test "lib: usage --help prints the usage block on stdout and exits 0 (T6)" {
+    lib '_USAGE="U-BLOCK"; usage --help; echo not-reached'
+    assert_status 0
+    [ "${output}" = "U-BLOCK" ]
+    [ -z "${stderr}" ]
+}
+
+@test "lib: usage with a message prints it and the block on stderr and exits 2 (T5)" {
+    lib '_USAGE="U-BLOCK"; usage "ERROR: bad"; echo not-reached'
+    assert_status 2
+    [ -z "${output}" ]
+    [ "${stderr}" = "$(printf 'ERROR: bad\nU-BLOCK')" ]
+}
+
+@test "lib: usage without a message prints only the block on stderr and exits 2 (T5)" {
+    lib '_USAGE="U-BLOCK"; usage; echo not-reached'
+    assert_status 2
+    [ -z "${output}" ]
+    [ "${stderr}" = "U-BLOCK" ]
+}

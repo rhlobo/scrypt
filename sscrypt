@@ -78,10 +78,7 @@ main(){
 
     case "${_COMMAND}" in
     store|lookup|clear|search) ;;
-    *)
-        error "Command not recognized."
-        exit 1
-        ;;
+    *) usage "ERROR: Command not recognized." ;;
     esac
 
     require_cmd sshcrypt secret-tool

@@ -35,18 +35,19 @@ warn(){ printf 'WARN: %s\n' "$*" >&2; }
 error(){ printf 'ERROR: %s\n' "$*" >&2; }
 die(){ error "$@"; exit 1; }
 
-# usage [text]   optional text, then the script's $_USAGE block, on stderr; exit 1
-# usage --help   the $_USAGE block on stderr; exit 0
+# usage [text]   optional text, then the script's $_USAGE block, on stderr; exit 2
+#                (2 = bad invocation, as opposed to 1 = the operation failed)
+# usage --help   the $_USAGE block on stdout (it was asked for); exit 0
 usage(){
     if [ "${1:-}" = --help ]; then
-        printf '%s\n' "${_USAGE}" >&2
+        printf '%s\n' "${_USAGE}"
         exit 0
     fi
     if [ -n "${1:-}" ]; then
         printf '%s\n' "$1" >&2
     fi
     printf '%s\n' "${_USAGE}" >&2
-    exit 1
+    exit 2
 }
 
 # --- dependencies ------------------------------------------------------------

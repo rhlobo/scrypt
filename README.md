@@ -56,8 +56,10 @@ sscrypt mail clear service api
 ```
 
 Key names must be plain: letters, digits, `.`, `_` and `-`, starting with a
-letter or digit. Failures exit 1: a failed `decrypt`, `load` or `lookup` says
-so, and a failed encryption stores nothing.
+letter or digit. Exit status: 0 on success, 1 when the operation failed (a
+failed `decrypt`, `load` or `lookup` says so, and a failed encryption stores
+nothing), 2 for a bad invocation (anything that prints the usage block).
+`-h`/`--help` print the usage on stdout.
 
 ## Security model
 
