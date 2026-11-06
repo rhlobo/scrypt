@@ -77,3 +77,23 @@ setup(){
     assert_status 0
     assert_log_has '^\[sshcrypt-decrypt-stdin-od\] +c 1 \\n \\n *$'
 }
+
+# --- required tools ------------------------------------------------------------
+@test "secretcrypt: every command fails up front without secret-tool" {
+    run_pipe_without secret-tool --separate-stderr secret secretcrypt k save a
+    assert_status 1
+    [ "${stderr}" = "ERROR: secret-tool not found in PATH." ]
+    assert_log_not '^\[sshcrypt\]'
+    for c in load clear; do
+        run_without secret-tool --separate-stderr secretcrypt k "${c}" a
+        assert_status 1
+        [ "${stderr}" = "ERROR: secret-tool not found in PATH." ]
+    done
+}
+
+@test "secretcrypt: fails up front without sshcrypt" {
+    run_without sshcrypt --separate-stderr secretcrypt k load a
+    assert_status 1
+    [ "${stderr}" = "ERROR: sshcrypt not found in PATH." ]
+    assert_log_not '^\[secret-tool\]'
+}

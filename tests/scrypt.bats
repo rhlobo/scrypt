@@ -167,3 +167,25 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_status 0
     assert_log_has "^\\[chown\\] alice ${K} ${K}/k.scryptkey\$"
 }
+
+# --- required tools ------------------------------------------------------------
+@test "scrypt: fails up front without sshcrypt" {
+    key
+    run_pipe_without sshcrypt --separate-stderr data scrypt k encrypt
+    assert_status 1
+    [ "${stderr}" = "ERROR: sshcrypt not found in PATH." ]
+    [ -z "${output}" ]
+}
+
+@test "scrypt: does not need secret-tool" {
+    key
+    run_pipe_without secret-tool --separate-stderr data scrypt k encrypt
+    assert_status 0
+    [ "${output}" = data ]
+}
+
+@test "scrypt: --help does not need any tool" {
+    run_without sshcrypt scrypt --help
+    assert_status 0
+    assert_output_has "Usage:"
+}

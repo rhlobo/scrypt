@@ -21,3 +21,10 @@ Every behaviour change is listed here under its commit subject.
   as root, both are chowned to the user. Existing files are not touched. A
   failed key creation is removed without being printed. `scrypt <name> test`
   prints only `Keyfile is ok!`.
+- fix: check required tools up front, per script (BEHAVIOUR CHANGE: a missing tool fails early with "ERROR: <cmd> not found in PATH.")
+  `secretcrypt` and `sscrypt` now check secret-tool as well as sshcrypt
+  before doing anything, so a missing keyring tool is reported once instead
+  of as a "command not found" after encryption. `scrypt` still needs only
+  sshcrypt. `--help` never needs a tool. Base utilities (coreutils, grep,
+  sed, awk) are assumed, as lib.sh already needs them before any check can
+  run.

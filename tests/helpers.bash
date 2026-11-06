@@ -156,3 +156,50 @@ assert_output_not(){
         return 1
     fi
 }
+
+# A PATH for one run that lacks TOOL: every stub except TOOL plus the base
+# utilities the scripts and stubs use. No system directory is on it, so the
+# real TOOL is unreachable; refuses to answer if TOOL still resolves.
+path_without(){
+    local tool="$1" d="${T}/path-without-${1}" t p
+    mkdir -p "${d}"
+    for t in "${STUBS}"/*; do
+        [ "$(basename "${t}")" = "${tool}" ] || ln -sf "${t}" "${d}/"
+    done
+    for t in bash env readlink dirname basename cut id tr head grep awk sed \
+             cat mktemp chmod mv rm od timeout mkdir touch; do
+        [ "${t}" = "${tool}" ] && continue
+        [ -e "${d}/${t}" ] && continue
+        p=$(PATH="${PATH#"${STUBS}":}" command -v "${t}") || continue
+        ln -sf "${p}" "${d}/${t}"
+    done
+    if PATH="${d}" command -v "${tool}" >/dev/null 2>&1; then
+        echo "path_without: ${tool} is still reachable" >&2; return 1
+    fi
+    printf '%s\n' "${d}"
+}
+
+# run_without TOOL [run flags] script args...: run_script with TOOL missing.
+run_without(){
+    local tool="$1"; shift
+    local flags=()
+    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    local script="$1"; shift
+    local d
+    guard || return 1
+    d=$(path_without "${tool}") || return 1
+    run "${flags[@]}" env PATH="${d}" "${REPO}/${script}" "$@" </dev/null
+}
+
+# run_pipe_without TOOL [run flags] <input> script args...
+run_pipe_without(){
+    local tool="$1"; shift
+    local flags=()
+    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    local input="$1"; shift
+    local script="$1"; shift
+    local d
+    guard || return 1
+    d=$(path_without "${tool}") || return 1
+    run "${flags[@]}" env PATH="${d}" bash -c 'printf "%s" "$1" | "${@:2}"' _ "${input}" "${REPO}/${script}" "$@"
+}

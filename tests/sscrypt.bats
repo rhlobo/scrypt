@@ -70,3 +70,16 @@ setup(){
     assert_status 0
     assert_log_has '^\[sshcrypt-decrypt-stdin-od\] +c 1 \\n \\n *$'
 }
+
+# --- required tools ------------------------------------------------------------
+@test "sscrypt: every command fails up front without secret-tool" {
+    run_pipe_without secret-tool --separate-stderr secret sscrypt k store --label=L attr val
+    assert_status 1
+    [ "${stderr}" = "ERROR: secret-tool not found in PATH." ]
+    assert_log_not '^\[sshcrypt\]'
+    for c in lookup clear search; do
+        run_without secret-tool --separate-stderr sscrypt k "${c}" attr val
+        assert_status 1
+        [ "${stderr}" = "ERROR: secret-tool not found in PATH." ]
+    done
+}
