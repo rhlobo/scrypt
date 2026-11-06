@@ -7,9 +7,10 @@
 #             scrypt KEYNAME encrypt|decrypt [filename]
 #             When no data is being piped, checks for filename argument.
 #
-# Needs:   sshcrypt; lib.sh in the same directory
+# Needs:   sshcrypt; runuser (when run as root); lib.sh in the same directory
 # Files:   ~/.scrypt/<name>.scryptkey (password, encrypted to the ssh-agent)
-# Root:    not required
+# Root:    not required; as root it acts on the user's files and talks to the
+#          agent as the user
 
 set -u -o pipefail
 
@@ -26,6 +27,16 @@ _USAGE="
             When no data is being piped, checks for filename argument."
 
 
+# Every call that talks to the ssh-agent goes through run_as_user: as the
+# user when root (the user's agent, the user's keys), directly otherwise.
+# The key file path is passed as $1; the password is substituted inside the
+# child shell and never appears in this argv.
+# shellcheck disable=SC2016
+_ENCRYPT_SH='sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "$1")"'
+# shellcheck disable=SC2016
+_DECRYPT_SH='sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "$1")"'
+
+
 # --- functions ---------------------------------------------------------------
 # 64 random printable characters. tr runs in a process substitution so its
 # SIGPIPE (head stops reading) cannot fail a pipeline under pipefail.
@@ -35,7 +46,7 @@ random_password(){
 
 # Fails unless the agent can decrypt the key file.
 check_agent(){
-    if ! sshcrypt agent-decrypt < "${_KEYFILE}" &> /dev/null; then
+    if ! run_as_user sshcrypt agent-decrypt < "${_KEYFILE}" &> /dev/null; then
         error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
         exit 1
     fi
@@ -44,7 +55,7 @@ check_agent(){
 cmd_setup(){
     if [[ ! -f "${_KEYFILE}" ]]; then
         echo "Creating KEYFILE ${_KEYFILE}"
-        if ! ( umask 077; mkdir -p "${_KEYDIR}" && random_password | sshcrypt agent-encrypt > "${_KEYFILE}" ); then
+        if ! ( umask 077; mkdir -p "${_KEYDIR}" && random_password | run_as_user sshcrypt agent-encrypt > "${_KEYFILE}" ); then
             printf '%s\n%s\n' "FAILED TO CREATE KEY ${_NAME}." "${_USAGE}" >&2
             rm -f "${_KEYFILE}"
             exit 1
@@ -63,7 +74,7 @@ cmd_test(){
     fi
     check_agent
 
-    if random_password | sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" | sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" > /dev/null; then
+    if random_password | run_as_user bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}" | run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" > /dev/null; then
         echo "Keyfile is ok!"
         exit 0
     fi
@@ -80,12 +91,12 @@ cmd_encrypt(){
 
     # Input: a pipe on stdin, else the filename argument.
     if [[ -p /dev/stdin ]]; then
-        if ! sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"; then
+        if ! run_as_user bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
-        if ! sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" < "${_OPTIONAL_FILE}"; then
+        if ! run_as_user bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}" < "${_OPTIONAL_FILE}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
@@ -105,12 +116,12 @@ cmd_decrypt(){
 
     # Input: a pipe on stdin, else the filename argument.
     if [[ -p /dev/stdin ]]; then
-        if ! sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")"; then
+        if ! run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
-        if ! sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "${_KEYFILE}")" < "${_OPTIONAL_FILE}"; then
+        if ! run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" < "${_OPTIONAL_FILE}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
@@ -146,6 +157,9 @@ main(){
     esac
 
     require_cmd sshcrypt
+    if [[ ${EUID} -eq 0 ]]; then
+        require_cmd runuser
+    fi
 
     case "${_COMMAND}" in
     setup) cmd_setup ;;

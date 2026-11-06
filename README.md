@@ -24,7 +24,8 @@ ln -s ~/dev/system/scrypt/scrypt ~/dev/system/scrypt/secretcrypt \
 ```
 
 Requirements: bash 4.4 or newer, `sshcrypt`, an ssh-agent holding your key,
-and `secret-tool` (libsecret) for `secretcrypt` and `sscrypt`. Works on Arch
+`secret-tool` (libsecret) for `secretcrypt` and `sscrypt`, and util-linux's
+`runuser` only when run as root. Works on Arch
 and NixOS; nothing assumes `/bin/bash`.
 
 ## Files
@@ -71,7 +72,11 @@ so, and a failed encryption stores nothing.
 - These tools are meant to run as you, with no sudo needed. The user and home
   come from `_USER`/`_HOME` if set, else `SUDO_USER`, `DOAS_USER`, `logname` or
   `id -un`, with the home from the passwd database. If they do run as root,
-  new key files are handed to that user.
+  every call that talks to the ssh-agent runs as that user through `runuser`
+  — the user's agent, the user's keys, never root's — and new key files are
+  handed to that user. The agent socket must survive the privilege change:
+  with sudo, `Defaults env_keep += "SSH_AUTH_SOCK"`; with doas,
+  `permit setenv { SSH_AUTH_SOCK } <user> as root`.
 
 ## Tests
 

@@ -189,3 +189,52 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_status 0
     assert_output_has "Usage:"
 }
+
+# --- every agent call runs as the user (F1) ------------------------------------
+@test "scrypt: as root, encrypt talks to the agent as the user (F1)" {
+    key
+    run_root_pipe data scrypt k encrypt
+    assert_status 0
+    [ "${output}" = data ]
+    assert_log_has '^\[runuser\] -u alice -- bash -c sshcrypt encrypt -p '
+    assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
+    [ "$(grep -c '^\[runuser\]' "${STUBLOG}")" = 2 ]
+}
+
+@test "scrypt: as root, decrypt from a file talks to the agent as the user (F1)" {
+    key
+    printf 'ct' > "${T}/in.enc"
+    run_root scrypt k decrypt "${T}/in.enc"
+    assert_status 0
+    [ "${output}" = DECRYPTED ]
+    assert_log_has '^\[runuser\] -u alice -- bash -c sshcrypt decrypt -p '
+    assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
+}
+
+@test "scrypt: as root, setup and test use the user's agent (F1)" {
+    run_root scrypt k setup
+    assert_status 0
+    assert_log_has '^\[runuser\] -u alice -- sshcrypt agent-encrypt$'
+    assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
+    : > "${STUBLOG}"
+    run_root scrypt k test
+    assert_status 0
+    assert_output_has "Keyfile is ok!"
+    assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
+    [ "$(grep -c '^\[runuser\]' "${STUBLOG}")" = 3 ]
+}
+
+@test "scrypt: as root, fails up front without runuser" {
+    key
+    run_root_without runuser --separate-stderr scrypt k test
+    assert_status 1
+    [ "${stderr}" = "ERROR: runuser not found in PATH." ]
+    assert_log_not '^\[sshcrypt\]'
+}
+
+@test "scrypt: as a user, runuser is not needed" {
+    key
+    run_without runuser scrypt k test
+    assert_status 0
+    assert_output_has "Keyfile is ok!"
+}

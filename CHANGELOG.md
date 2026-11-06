@@ -28,3 +28,10 @@ Every behaviour change is listed here under its commit subject.
   sshcrypt. `--help` never needs a tool. Base utilities (coreutils, grep,
   sed, awk) are assumed, as lib.sh already needs them before any check can
   run.
+- fix: scrypt talks to the ssh-agent only as the user (BEHAVIOUR CHANGE: no root agent access; runuser needed as root) (F1)
+  Run as root, `scrypt` (and so `secretcrypt`/`sscrypt`) used root's own
+  agent for every `sshcrypt` call. Every agent call now runs as the
+  invoking user through `runuser`, against that user's agent and keys; as
+  root, `runuser` is checked up front. Root needs `SSH_AUTH_SOCK` to
+  survive sudo/doas (`Defaults env_keep += "SSH_AUTH_SOCK"`, or doas
+  `setenv { SSH_AUTH_SOCK }`); as a normal user nothing changes.

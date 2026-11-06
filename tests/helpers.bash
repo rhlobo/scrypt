@@ -105,6 +105,16 @@ run_root(){
     run "${flags[@]}" unshare -Ur "${REPO}/${script}" "$@" </dev/null
 }
 
+# run_pipe inside unshare -Ur: run_root_pipe [run flags] <input> <script> args...
+run_root_pipe(){
+    local flags=()
+    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    local input="$1"; shift
+    local script="$1"; shift
+    guard || return 1
+    run "${flags[@]}" unshare -Ur bash -c 'printf "%s" "$1" | "${@:2}"' _ "${input}" "${REPO}/${script}" "$@"
+}
+
 assert_log_has(){
     if ! grep -Eq -- "$1" "${STUBLOG}"; then
         echo "expected stub log to match: $1" >&2
@@ -202,4 +212,16 @@ run_pipe_without(){
     guard || return 1
     d=$(path_without "${tool}") || return 1
     run "${flags[@]}" env PATH="${d}" bash -c 'printf "%s" "$1" | "${@:2}"' _ "${input}" "${REPO}/${script}" "$@"
+}
+
+# run_root_without TOOL [run flags] script args...: run_root with TOOL missing.
+run_root_without(){
+    local tool="$1"; shift
+    local flags=()
+    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    local script="$1"; shift
+    local d
+    guard || return 1
+    d=$(path_without "${tool}") || return 1
+    run "${flags[@]}" unshare -Ur env PATH="${d}" "${REPO}/${script}" "$@" </dev/null
 }
