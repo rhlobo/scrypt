@@ -7,7 +7,11 @@
 #             scrypt KEYNAME encrypt|decrypt [filename]
 #             When no data is being piped, checks for filename argument.
 #
-# Needs:   sshcrypt; age and age-keygen (setup, and every age key); runuser
+#             scrypt KEYNAME migrate [filename...]
+#             Creates the age key if missing and re-encrypts v1 files in
+#             place. Never deletes the v1 key.
+#
+# Needs:   sshcrypt; age and age-keygen (setup, migrate, every age key); runuser
 #          (when run as root); lib.sh in the same directory
 # Files:   ~/.scrypt/<name>.agekey (an age identity, encrypted to the
 #          ssh-agent), ~/.scrypt/<name>.agekey.pub (its recipient),
@@ -28,7 +32,11 @@ _USAGE="
     Usage:  $0 KEYNAME setup|test|encrypt|decrypt
 
             $0 KEYNAME encrypt|decrypt [filename]
-            When no data is being piped, checks for filename argument."
+            When no data is being piped, checks for filename argument.
+
+            $0 KEYNAME migrate [filename...]
+            Creates the age key if missing and re-encrypts v1 files in
+            place. Never deletes the v1 key."
 
 # Every call that talks to the ssh-agent goes through run_as_user: as the
 # user when root (the user's agent, the user's keys), directly otherwise.
@@ -102,10 +110,9 @@ pick_decrypt(){
     fi
 }
 
-cmd_setup(){
-    if have_key; then
-        exit 0
-    fi
+# Creates the age key (identity + recipient). The files are written by the
+# user, so as root only the directory needs to be chowned.
+create_agekey(){
     echo "Creating KEYFILE ${_AGEKEY}"
     if ! ( umask 077; mkdir -p "${_KEYDIR}" ); then
         exit 1
@@ -118,7 +125,72 @@ cmd_setup(){
         rm -f "${_AGEKEY}" "${_AGEKEY_PUB}"
         exit 1
     fi
+}
+
+cmd_setup(){
+    if have_key; then
+        exit 0
+    fi
+    create_agekey
     exit 0
+}
+
+# Re-encrypts one v1 file to the age format: decrypt v1, encrypt into
+# <file>.new (same mode and owner), read <file>.new back and compare, then
+# move it over. The original is never touched unless the copy read back
+# identical. The plaintext passes through a shell variable (bash cannot
+# hold NUL bytes). Age files are skipped.
+migrate_file(){
+    local f="$1" pt chk
+    if [[ ! -f "${f}" ]]; then
+        error "File not found: ${f}"
+        return 1
+    fi
+    if age_armored "$(head -1 "${f}")"; then
+        return 0
+    fi
+    if [[ ! -f "${_KEYFILE}" ]]; then
+        error "cannot migrate ${f}: v1 ciphertext, but ${_KEYFILE} is missing."
+        return 1
+    fi
+    if ! pt=$(run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" < "${f}" && printf x); then
+        error "cannot migrate ${f}: v1 decryption failed; original kept."
+        return 1
+    fi
+    pt="${pt%x}"
+    if ! ( umask 077; printf '%s' "${pt}" | run_as_user bash -c "${_AGE_ENCRYPT_SH}" bash "${_AGEKEY_PUB}" > "${f}.new" ); then
+        rm -f "${f}.new"
+        error "cannot migrate ${f}: age encryption failed; original kept."
+        return 1
+    fi
+    chmod --reference="${f}" "${f}.new"
+    if [[ ${EUID} -eq 0 ]]; then
+        chown --reference="${f}" "${f}.new"
+    fi
+    chk=$(run_as_user bash -c "${_AGE_DECRYPT_SH}" bash "${_AGEKEY}" < "${f}.new" && printf x)
+    if [[ "${chk}" != "${pt}x" ]]; then
+        rm -f "${f}.new"
+        error "cannot migrate ${f}: the re-encrypted file does not read back; original kept."
+        return 1
+    fi
+    mv -f "${f}.new" "${f}" || return 1
+    echo "migrated ${f}"
+}
+
+# migrate [file...]: the age key first, then each file. The v1 key is
+# never deleted: scrypt cannot know what v1 ciphertexts still exist.
+cmd_migrate(){
+    local f rc=0
+    if ! use_age; then
+        create_agekey
+    fi
+    for f in "$@"; do
+        migrate_file "${f}" || rc=1
+    done
+    if [[ -f "${_KEYFILE}" ]]; then
+        echo "${_KEYFILE} kept: v1 ciphertexts still need it; delete it yourself once none are left."
+    fi
+    exit "${rc}"
 }
 
 cmd_test(){
@@ -214,12 +286,12 @@ main(){
     _AGEKEY_PUB="${_AGEKEY}.pub"
 
     case "${_COMMAND}" in
-    setup|test|encrypt|decrypt) ;;
+    setup|test|encrypt|decrypt|migrate) ;;
     *) usage "Unrecognized command." ;;
     esac
 
     require_cmd sshcrypt
-    if [[ "${_COMMAND}" == setup && ! -f "${_KEYFILE}" ]]; then
+    if [[ "${_COMMAND}" == migrate || ( "${_COMMAND}" == setup && ! -f "${_KEYFILE}" ) ]]; then
         require_cmd age age-keygen
     fi
     if [[ ${EUID} -eq 0 ]]; then
@@ -231,6 +303,7 @@ main(){
     test) cmd_test ;;
     encrypt) cmd_encrypt ;;
     decrypt) cmd_decrypt ;;
+    migrate) cmd_migrate "${@:3}" ;;
     esac
 }
 

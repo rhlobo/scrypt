@@ -46,10 +46,12 @@ scrypt mail test                         # check the agent can use it
 echo 'hunter2' | scrypt mail encrypt > pw.enc
 scrypt mail decrypt pw.enc               # input from a file argument
 scrypt mail decrypt < pw.enc             # NOT accepted: input must be a pipe or a file argument
+scrypt mail migrate pw.enc other.enc     # create the age key if needed, re-encrypt v1 files in place
 
 echo 'hunter2' | secretcrypt mail save imap      # store encrypted in the keyring
 secretcrypt mail load imap                       # print the decrypted value
 secretcrypt mail clear imap                      # remove it
+secretcrypt mail load imap | secretcrypt mail save imap   # re-store a v1 value in the age format
 
 echo 'tok' | sscrypt mail store --label=api service api   # any secret-tool store argv
 sscrypt mail lookup service api

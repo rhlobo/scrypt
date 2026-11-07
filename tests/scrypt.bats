@@ -357,3 +357,70 @@ armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
     run_without age scrypt k setup
     assert_status 0
 }
+
+# --- migrate: v1 ciphertexts to the age format (H3) ----------------------------
+v1_files(){ key; export SC_DEC_OUT=plain; printf 'v1ct' > "${T}/f1"; printf 'v1ct' > "${T}/f2"; printf 'other' | age -a -r age1stubrecipient > "${T}/f3"; : > "${STUBLOG}"; }
+
+@test "scrypt: migrate creates the age key beside the v1 key and re-encrypts the named files (H3)" {
+    v1_files
+    run_script scrypt k migrate "${T}/f1" "${T}/f2" "${T}/f3"
+    assert_status 0
+    [ -s "${K}/k.agekey" ] && [ -s "${K}/k.agekey.pub" ] && [ -f "${K}/k.scryptkey" ]
+    [ "$(cat "${T}/f1")" = "$(printf 'plain' | age -a -r age1stubrecipient)" ]
+    [ "$(cat "${T}/f2")" = "$(printf 'plain' | age -a -r age1stubrecipient)" ]
+    [ "$(cat "${T}/f3")" = "$(printf 'other' | age -a -r age1stubrecipient)" ]
+    [ -z "$(ls "${T}"/*.new 2>/dev/null)" ]
+    [ "$(grep -c '^\[sshcrypt\] decrypt -p masterblob$' "${STUBLOG}")" = 2 ]
+    [ "$(grep -c '^\[age\] -d -i ' "${STUBLOG}")" = 2 ]
+    assert_output_has "migrated ${T}/f1"
+    assert_output_has "${K}/k.scryptkey kept"
+}
+
+@test "scrypt: migrate keeps the original when the re-encrypted file does not read back (H3)" {
+    v1_files
+    export AGE_DEC_OUT=wrong
+    run_script --separate-stderr scrypt k migrate "${T}/f1"
+    assert_status 1
+    [ "$(cat "${T}/f1")" = v1ct ]
+    [ ! -e "${T}/f1.new" ]
+    grep -Fq "cannot migrate ${T}/f1" <<< "${stderr}"
+    grep -Fq "original kept" <<< "${stderr}"
+}
+
+@test "scrypt: migrate without files only creates the age key; it is idempotent (H3)" {
+    key
+    run_script scrypt k migrate
+    assert_status 0
+    [ -s "${K}/k.agekey" ]
+    assert_output_has "Creating KEYFILE ${K}/k.agekey"
+    : > "${STUBLOG}"
+    run_script scrypt k migrate
+    assert_status 0
+    assert_log_not '^\[age-keygen\]'
+    assert_log_not '^\[sshcrypt\]'
+}
+
+@test "scrypt: migrate as root decrypts and encrypts as the user and keeps the file's owner (H3, F1)" {
+    v1_files
+    run_root scrypt k migrate "${T}/f1"
+    assert_status 0
+    assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
+    assert_log_order '^\[runuser\]' '^\[age\]'
+    assert_log_has "^\\[chown\\] --reference=${T}/f1 ${T}/f1.new\$"
+    [ "$(head -1 "${T}/f1")" = "-----BEGIN AGE ENCRYPTED FILE-----" ]
+}
+
+@test "scrypt: migrate needs age; a missing file and a v1 file without the v1 key are reported (H3)" {
+    v1_files
+    run_without age --separate-stderr scrypt k migrate "${T}/f1"
+    assert_status 1
+    [ "${stderr}" = "ERROR: age not found in PATH." ]
+    run_script --separate-stderr scrypt k migrate "${T}/nosuch"
+    assert_status 1
+    grep -Fq "File not found: ${T}/nosuch" <<< "${stderr}"
+    rm "${K}/k.scryptkey"
+    run_script --separate-stderr scrypt k migrate "${T}/f1"
+    assert_status 1
+    grep -Fq "v1 ciphertext, but ${K}/k.scryptkey is missing" <<< "${stderr}"
+    [ "$(cat "${T}/f1")" = v1ct ]
+}

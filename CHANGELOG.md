@@ -51,3 +51,13 @@ Every behaviour change is listed here under its commit subject.
   lacks. `secretcrypt save`/`sscrypt store` therefore store age-armored
   values once the name has an age key; `load`/`lookup` read either format.
   Age paths need `age` and `age-keygen`; v1 paths do not.
+- feat: scrypt migrate re-encrypts v1 files to the age format (BEHAVIOUR CHANGE: new command) (H3)
+  `scrypt <name> migrate [file…]` creates `<name>.agekey` if it is missing,
+  then for each file decrypts v1, encrypts to the age recipient into
+  `<file>.new` (same mode and owner), reads it back and compares, and only
+  then moves it over the original; a file that does not read back is
+  reported and kept. Age files are skipped. `<name>.scryptkey` is never
+  deleted — scrypt cannot know which v1 ciphertexts still exist (keyring
+  values, for one); delete it once none are left, and `decrypt` names it if
+  that was premature. Keyring values migrate on their next `save`/`store`
+  (`secretcrypt <k> load A | secretcrypt <k> save A` does one by hand).
