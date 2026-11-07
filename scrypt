@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scrypt — encrypt and decrypt data with a per-name password that only the
+# scrypt — encrypt and decrypt data with a per-name key that only the
 #          ssh-agent can unlock
 #
 #     Usage:  scrypt KEYNAME setup|test|encrypt|decrypt
@@ -7,8 +7,12 @@
 #             scrypt KEYNAME encrypt|decrypt [filename]
 #             When no data is being piped, checks for filename argument.
 #
-# Needs:   sshcrypt; runuser (when run as root); lib.sh in the same directory
-# Files:   ~/.scrypt/<name>.scryptkey (password, encrypted to the ssh-agent)
+# Needs:   sshcrypt; age and age-keygen (setup, and every age key); runuser
+#          (when run as root); lib.sh in the same directory
+# Files:   ~/.scrypt/<name>.agekey (an age identity, encrypted to the
+#          ssh-agent), ~/.scrypt/<name>.agekey.pub (its recipient),
+#          ~/.scrypt/<name>.scryptkey (v1 password key, used while no age
+#          key exists and for v1 ciphertexts)
 # Root:    not required; as root it acts on the user's files and talks to the
 #          agent as the user
 
@@ -26,11 +30,22 @@ _USAGE="
             $0 KEYNAME encrypt|decrypt [filename]
             When no data is being piped, checks for filename argument."
 
-
 # Every call that talks to the ssh-agent goes through run_as_user: as the
 # user when root (the user's agent, the user's keys), directly otherwise.
-# The key file path is passed as $1; the password is substituted inside the
-# child shell and never appears in this argv.
+# Paths are passed as arguments; with an age key no secret ever appears in
+# an argv:
+#  - keygen: $1 age key (identity, agent-encrypted), $2 its recipient
+#  - age encrypt: $1 recipient file (public key only, no agent)
+#  - age decrypt: $1 age key; the identity reaches age on a file descriptor
+#    from a process substitution inside the child
+#  - v1 encrypt/decrypt: $1 v1 key; the password is substituted inside the
+#    child shell (sshcrypt takes it only as -p: see README)
+# shellcheck disable=SC2016
+_KEYGEN_SH='umask 077; id=$(age-keygen 2>/dev/null) || exit 1; printf "%s\n" "$id" | sshcrypt agent-encrypt > "$1" || exit 1; printf "%s\n" "$id" | age-keygen -y > "$2" && chmod 644 "$2"'
+# shellcheck disable=SC2016
+_AGE_ENCRYPT_SH='age -a -r "$(cat "$1")"'
+# shellcheck disable=SC2016
+_AGE_DECRYPT_SH='age -d -i <(sshcrypt agent-decrypt < "$1")'
 # shellcheck disable=SC2016
 _ENCRYPT_SH='sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "$1")"'
 # shellcheck disable=SC2016
@@ -44,7 +59,12 @@ random_password(){
     head -c 64 < <(tr -dc 'A-Za-z0-9!"#$%&'\''()*+,-./:;<=>?@[\]^_`{|}~' < /dev/urandom)
 }
 
-# Fails unless the agent can decrypt the key file.
+# The active key: the age key when it exists, else the v1 key (kept until
+# migrated). Decrypt picks the key from the input's format instead.
+use_age(){ [[ -f "${_AGEKEY}" ]]; }
+have_key(){ use_age || [[ -f "${_KEYFILE}" ]]; }
+
+# Fails unless the agent can decrypt the v1 key file.
 check_agent(){
     if ! run_as_user sshcrypt agent-decrypt < "${_KEYFILE}" &> /dev/null; then
         error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
@@ -52,29 +72,67 @@ check_agent(){
     fi
 }
 
-cmd_setup(){
-    if [[ ! -f "${_KEYFILE}" ]]; then
-        echo "Creating KEYFILE ${_KEYFILE}"
-        if ! ( umask 077; mkdir -p "${_KEYDIR}" && random_password | run_as_user sshcrypt agent-encrypt > "${_KEYFILE}" ); then
-            printf '%s\n%s\n' "FAILED TO CREATE KEY ${_NAME}." "${_USAGE}" >&2
-            rm -f "${_KEYFILE}"
+# Sets _ENC to the encrypt command for the active key.
+pick_encrypt(){
+    if use_age; then
+        require_cmd age
+        _ENC=(bash -c "${_AGE_ENCRYPT_SH}" bash "${_AGEKEY_PUB}")
+    else
+        check_agent
+        _ENC=(bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}")
+    fi
+}
+
+# Sets _DEC to the decrypt command for a ciphertext ($1), by its format.
+pick_decrypt(){
+    if age_armored "$1"; then
+        if [[ ! -f "${_AGEKEY}" ]]; then
+            error "age ciphertext, but ${_AGEKEY} is missing."
             exit 1
         fi
-        if [[ ${EUID} -eq 0 ]]; then
-            chown "${_USER}" "${_KEYDIR}" "${_KEYFILE}"
+        require_cmd age
+        _DEC=(bash -c "${_AGE_DECRYPT_SH}" bash "${_AGEKEY}")
+    else
+        if [[ ! -f "${_KEYFILE}" ]]; then
+            error "v1 ciphertext, but ${_KEYFILE} is missing (removed too early?)."
+            exit 1
         fi
+        check_agent
+        _DEC=(bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}")
+    fi
+}
+
+cmd_setup(){
+    if have_key; then
+        exit 0
+    fi
+    echo "Creating KEYFILE ${_AGEKEY}"
+    if ! ( umask 077; mkdir -p "${_KEYDIR}" ); then
+        exit 1
+    fi
+    if [[ ${EUID} -eq 0 ]]; then
+        chown "${_USER}" "${_KEYDIR}"
+    fi
+    if ! run_as_user bash -c "${_KEYGEN_SH}" bash "${_AGEKEY}" "${_AGEKEY_PUB}"; then
+        printf '%s\n%s\n' "FAILED TO CREATE KEY ${_NAME}." "${_USAGE}" >&2
+        rm -f "${_AGEKEY}" "${_AGEKEY_PUB}"
+        exit 1
     fi
     exit 0
 }
 
 cmd_test(){
-    if [[ ! -f "${_KEYFILE}" ]]; then
+    if ! have_key; then
         error "Encrypted keyfile not found."
         exit 1
     fi
-    check_agent
-
-    if random_password | run_as_user bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}" | run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" > /dev/null; then
+    pick_encrypt
+    if use_age; then
+        _DEC=(bash -c "${_AGE_DECRYPT_SH}" bash "${_AGEKEY}")
+    else
+        _DEC=(bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}")
+    fi
+    if random_password | run_as_user "${_ENC[@]}" | run_as_user "${_DEC[@]}" > /dev/null; then
         echo "Keyfile is ok!"
         exit 0
     fi
@@ -83,20 +141,20 @@ cmd_test(){
 }
 
 cmd_encrypt(){
-    if [[ ! -f "${_KEYFILE}" ]]; then
+    if ! have_key; then
         error "Encrypted keyfile not found."
         exit 1
     fi
-    check_agent
+    pick_encrypt
 
     # Input: a pipe on stdin, else the filename argument.
     if [[ -p /dev/stdin ]]; then
-        if ! run_as_user bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}"; then
+        if ! run_as_user "${_ENC[@]}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
-        if ! run_as_user bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}" < "${_OPTIONAL_FILE}"; then
+        if ! run_as_user "${_ENC[@]}" < "${_OPTIONAL_FILE}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
         fi
@@ -107,26 +165,28 @@ cmd_encrypt(){
     exit 0
 }
 
+# The ciphertext is read whole first (it is text in both formats; the
+# trailing "x" keeps trailing newlines) so that its format can pick the key.
 cmd_decrypt(){
-    if [[ ! -f "${_KEYFILE}" ]]; then
+    local ct
+    if ! have_key; then
         error "Encrypted keyfile not found."
         exit 1
     fi
-    check_agent
 
     # Input: a pipe on stdin, else the filename argument.
     if [[ -p /dev/stdin ]]; then
-        if ! run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}"; then
-            error "Could not encrypt/decrypt... Using the correct key?"
-            exit 1
-        fi
+        ct=$(cat; printf x)
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
-        if ! run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" < "${_OPTIONAL_FILE}"; then
-            error "Could not encrypt/decrypt... Using the correct key?"
-            exit 1
-        fi
+        ct=$(cat "${_OPTIONAL_FILE}"; printf x)
     else
         error "No input given! Nothing was piped and no filename was provided..."
+        exit 1
+    fi
+    ct="${ct%x}"
+    pick_decrypt "${ct}"
+    if ! printf '%s' "${ct}" | run_as_user "${_DEC[@]}"; then
+        error "Could not encrypt/decrypt... Using the correct key?"
         exit 1
     fi
     exit 0
@@ -150,6 +210,8 @@ main(){
     fi
     require_valid_name "${_NAME}"
     _KEYFILE="${_KEYDIR}/${_NAME}.scryptkey"
+    _AGEKEY="${_KEYDIR}/${_NAME}.agekey"
+    _AGEKEY_PUB="${_AGEKEY}.pub"
 
     case "${_COMMAND}" in
     setup|test|encrypt|decrypt) ;;
@@ -157,6 +219,9 @@ main(){
     esac
 
     require_cmd sshcrypt
+    if [[ "${_COMMAND}" == setup && ! -f "${_KEYFILE}" ]]; then
+        require_cmd age age-keygen
+    fi
     if [[ ${EUID} -eq 0 ]]; then
         require_cmd runuser
     fi

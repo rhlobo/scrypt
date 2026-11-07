@@ -3,8 +3,8 @@
 Small bash tools that encrypt data with a password only your ssh-agent can
 unlock, built on `sshcrypt` and libsecret's `secret-tool`:
 
-- `scrypt` keeps one random password per key name in
-  `~/.scrypt/<name>.scryptkey`, encrypted to your ssh-agent, and uses it to
+- `scrypt` keeps one [age](https://age-encryption.org) identity per key name
+  in `~/.scrypt/<name>.agekey`, encrypted to your ssh-agent, and uses it to
   encrypt or decrypt whatever you pipe in or name as a file.
 - `secretcrypt` stores, loads and clears scrypt-encrypted values in the
   libsecret keyring under a fixed attribute scheme.
@@ -23,9 +23,9 @@ ln -s ~/dev/system/scrypt/scrypt ~/dev/system/scrypt/secretcrypt \
       ~/dev/system/scrypt/sscrypt ~/.local/bin/
 ```
 
-Requirements: bash 4.4 or newer, `sshcrypt`, an ssh-agent holding your key,
-`secret-tool` (libsecret) for `secretcrypt` and `sscrypt`, and util-linux's
-`runuser` only when run as root. Works on Arch
+Requirements: bash 4.4 or newer, `sshcrypt`, `age` (`age` and `age-keygen`),
+an ssh-agent holding your key, `secret-tool` (libsecret) for `secretcrypt` and
+`sscrypt`, and util-linux's `runuser` only when run as root. Works on Arch
 and NixOS; nothing assumes `/bin/bash`.
 
 ## Files
@@ -33,13 +33,15 @@ and NixOS; nothing assumes `/bin/bash`.
 | Path | Mode | Content |
 |---|---|---|
 | `~/.scrypt/` | 0700 | key directory |
-| `~/.scrypt/<name>.scryptkey` | 0600 | 64-character random password, encrypted to your ssh-agent |
+| `~/.scrypt/<name>.agekey` | 0600 | age identity, encrypted to your ssh-agent |
+| `~/.scrypt/<name>.agekey.pub` | 0644 | its recipient (public); `encrypt` uses only this and never touches the agent |
+| `~/.scrypt/<name>.scryptkey` | 0600 | v1: 64-character random password, encrypted to your ssh-agent; used while no age key exists, and to read v1 ciphertexts |
 | keyring | | `secretcrypt` entries: label and attribute `secretscrypt: <attr>`, value attribute `secretcrypt_value`, secret = ciphertext |
 
 ## Examples
 
 ```bash
-scrypt mail setup                        # create ~/.scrypt/mail.scryptkey
+scrypt mail setup                        # create ~/.scrypt/mail.agekey (+ .pub)
 scrypt mail test                         # check the agent can use it
 echo 'hunter2' | scrypt mail encrypt > pw.enc
 scrypt mail decrypt pw.enc               # input from a file argument

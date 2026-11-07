@@ -87,10 +87,14 @@ run_script(){
     run "${flags[@]}" "${REPO}/${script}" "$@" </dev/null
 }
 
-# Pipe input into a repo script: run_pipe [run flags] <input> <script> args...
+# Pipe input into a repo script: run_pipe [run flags] [--] <input> <script> args...
+# (-- ends the flags: use it when the input itself starts with a dash)
 run_pipe(){
     local flags=()
-    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    while [[ "${1:-}" == -* ]]; do
+        if [[ "$1" == -- ]]; then shift; break; fi
+        flags+=("$1"); shift
+    done
     local input="$1"; shift
     local script="$1"; shift
     guard || return 1
@@ -108,7 +112,10 @@ run_root(){
 # run_pipe inside unshare -Ur: run_root_pipe [run flags] <input> <script> args...
 run_root_pipe(){
     local flags=()
-    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    while [[ "${1:-}" == -* ]]; do
+        if [[ "$1" == -- ]]; then shift; break; fi
+        flags+=("$1"); shift
+    done
     local input="$1"; shift
     local script="$1"; shift
     guard || return 1
@@ -205,7 +212,10 @@ run_without(){
 run_pipe_without(){
     local tool="$1"; shift
     local flags=()
-    while [[ "${1:-}" == -* ]]; do flags+=("$1"); shift; done
+    while [[ "${1:-}" == -* ]]; do
+        if [[ "$1" == -- ]]; then shift; break; fi
+        flags+=("$1"); shift
+    done
     local input="$1"; shift
     local script="$1"; shift
     local d

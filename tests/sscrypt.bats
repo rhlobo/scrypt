@@ -84,3 +84,21 @@ setup(){
         [ "${stderr}" = "ERROR: secret-tool not found in PATH." ]
     done
 }
+
+@test "sscrypt: with an age key the stored value is age-armored and either format is read back (H3)" {
+    printf 'AGE-SECRET-KEY-1STUBIDENTITY\n' > "${K}/k.agekey"; printf 'age1stubrecipient\n' > "${K}/k.agekey.pub"
+    run_pipe secret sscrypt k store --label=L attr val
+    assert_status 0
+    assert_log_has "^\\[secret-tool-stdin\\] -----BEGIN AGE ENCRYPTED FILE-----\$"
+    assert_log_not ' -p '
+    export ST_OUT; ST_OUT=$(printf 'secret' | age -a -r age1stubrecipient)
+    : > "${STUBLOG}"
+    run_script --separate-stderr sscrypt k lookup attr val
+    assert_status 0
+    [ "${output}" = secret ]
+    assert_log_has '^\[age-identity\] '
+    export ST_OUT=v1ct
+    run_script --separate-stderr sscrypt k lookup attr val
+    assert_status 0
+    [ "${output}" = DECRYPTED ]
+}

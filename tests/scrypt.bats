@@ -10,6 +10,9 @@ setup(){
 }
 
 key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
+# An age key pair as the stubs produce it; an age-armored ciphertext of $1.
+agekey(){ mkdir -p "${K}"; printf 'AGE-SECRET-KEY-1STUBIDENTITY\n' > "${K}/k.agekey"; printf 'age1stubrecipient\n' > "${K}/k.agekey.pub"; }
+armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
 
 @test "scrypt: no name prints usage on stderr and exits 2 (T5)" {
     run_script --separate-stderr scrypt
@@ -26,16 +29,20 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_output_has "Unrecognized command."
 }
 
-@test "scrypt: setup creates the key 0600 in a 0700 directory under umask 022 (fixed M5)" {
+@test "scrypt: setup creates an age key 0600 (+ its 0644 recipient) in a 0700 directory under umask 022 (M5, H3)" {
     umask 022
     run_script scrypt k setup
     assert_status 0
-    assert_output_has "Creating KEYFILE ${K}/k.scryptkey"
+    assert_output_has "Creating KEYFILE ${K}/k.agekey"
     [ "$(stat -c %a "${K}")" = 700 ]
-    [ "$(stat -c %a "${K}/k.scryptkey")" = 600 ]
+    [ "$(stat -c %a "${K}/k.agekey")" = 600 ]
+    [ "$(stat -c %a "${K}/k.agekey.pub")" = 644 ]
+    [ "$(tail -1 "${K}/k.agekey")" = AGE-SECRET-KEY-1STUBIDENTITY ]
+    [ "$(cat "${K}/k.agekey.pub")" = age1stubrecipient ]
+    [ ! -e "${K}/k.scryptkey" ]
     assert_log_not '^\[chown\]'
-    [ -s "${K}/k.scryptkey" ]
     assert_log_has '^\[sshcrypt\] agent-encrypt$'
+    assert_log_not ' -p '
 }
 
 @test "scrypt: setup keeps an existing key" {
@@ -126,14 +133,14 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     export _USER=bob
     run_script scrypt k setup
     assert_status 0
-    [ -s "${T}/home-bob/.scrypt/k.scryptkey" ]
+    [ -s "${T}/home-bob/.scrypt/k.agekey" ]
 }
 
 @test "scrypt: an inherited _HOME is honoured" {
     export _HOME="${T}/elsewhere"
     run_script scrypt k setup
     assert_status 0
-    [ -s "${T}/elsewhere/.scrypt/k.scryptkey" ]
+    [ -s "${T}/elsewhere/.scrypt/k.agekey" ]
 }
 
 @test "scrypt family: names that are not plain are rejected" {
@@ -162,13 +169,15 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     assert_status 1
     assert_output_has "FAILED TO CREATE KEY k."
     assert_output_not "PARTIAL"
-    [ ! -e "${K}/k.scryptkey" ]
+    [ ! -e "${K}/k.agekey" ] && [ ! -e "${K}/k.agekey.pub" ]
 }
 
 @test "scrypt: setup as root hands the key and its directory to the user (M5)" {
     run_root scrypt k setup
     assert_status 0
-    assert_log_has "^\\[chown\\] alice ${K} ${K}/k.scryptkey\$"
+    assert_log_has "^\\[chown\\] alice ${K}\$"
+    assert_log_order '^\[runuser\]' '^\[age-keygen\]'
+    [ -s "${K}/k.agekey" ] && [ -s "${K}/k.agekey.pub" ]
 }
 
 # --- required tools ------------------------------------------------------------
@@ -217,14 +226,15 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
 @test "scrypt: as root, setup and test use the user's agent (F1)" {
     run_root scrypt k setup
     assert_status 0
-    assert_log_has '^\[runuser\] -u alice -- sshcrypt agent-encrypt$'
+    assert_log_order '^\[runuser\]' '^\[age-keygen\]'
     assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
     : > "${STUBLOG}"
     run_root scrypt k test
     assert_status 0
     assert_output_has "Keyfile is ok!"
     assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
-    [ "$(grep -c '^\[runuser\]' "${STUBLOG}")" = 3 ]
+    assert_log_order '^\[runuser\]' '^\[age\]'
+    [ "$(grep -c '^\[runuser\]' "${STUBLOG}")" = 2 ]
 }
 
 @test "scrypt: as root, fails up front without runuser" {
@@ -240,4 +250,110 @@ key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
     run_without runuser scrypt k test
     assert_status 0
     assert_output_has "Keyfile is ok!"
+}
+
+# --- age keys (H3) ---------------------------------------------------------------
+@test "scrypt: encrypt with an age key uses the recipient and never touches the agent (H3)" {
+    agekey
+    run_pipe data scrypt k encrypt
+    assert_status 0
+    [ "${output}" = "$(printf 'data' | age -a -r age1stubrecipient)" ]
+    assert_log_has '^\[age\] -a -r age1stubrecipient$'
+    assert_log_not '^\[sshcrypt\]'
+    assert_log_not ' -p '
+}
+
+@test "scrypt: an age key wins over a v1 key for encrypt; a v1-only name keeps encrypting v1 (Q1)" {
+    key
+    run_pipe data scrypt k encrypt
+    assert_status 0
+    assert_log_has '^\[sshcrypt\] encrypt -p masterblob$'
+    [ "${output}" = data ]
+    agekey
+    : > "${STUBLOG}"
+    run_pipe data scrypt k encrypt
+    assert_status 0
+    assert_log_has '^\[age\] -a -r '
+    assert_log_not '^\[sshcrypt\] encrypt'
+}
+
+@test "scrypt: decrypt detects the format per input: age with the identity on an fd, v1 with sshcrypt (H3)" {
+    key; agekey
+    local ct; ct=$(armor 'plain')
+    run_pipe -- "${ct}" scrypt k decrypt
+    assert_status 0
+    [ "${output}" = plain ]
+    assert_log_has '^\[age\] -d -i /dev/fd/[0-9]+$'
+    assert_log_has '^\[age-identity\] AGE-SECRET-KEY-1STUBIDENTITY$'
+    assert_log_not ' -p '
+    : > "${STUBLOG}"
+    run_pipe v1ct scrypt k decrypt
+    assert_status 0
+    [ "${output}" = DECRYPTED ]
+    assert_log_has '^\[sshcrypt\] decrypt -p masterblob$'
+    assert_log_not '^\[age\]'
+    printf '%s' "${ct}" > "${T}/in.age"
+    : > "${STUBLOG}"
+    run_script scrypt k decrypt "${T}/in.age"
+    assert_status 0
+    [ "${output}" = plain ]
+    assert_log_has '^\[age\] -d -i '
+}
+
+@test "scrypt: decrypt names the key file an input needs when it is missing (H3)" {
+    agekey
+    run_pipe --separate-stderr v1ct scrypt k decrypt
+    assert_status 1
+    grep -Fq "v1 ciphertext, but ${K}/k.scryptkey is missing" <<< "${stderr}"
+    assert_log_not '^\[sshcrypt\] decrypt'
+    rm "${K}/k.agekey" "${K}/k.agekey.pub"; key
+    local ct; ct=$(armor 'plain')
+    run_pipe --separate-stderr -- "${ct}" scrypt k decrypt
+    assert_status 1
+    grep -Fq "age ciphertext, but ${K}/k.agekey is missing" <<< "${stderr}"
+    assert_log_not '^\[age\]'
+}
+
+@test "scrypt: test with an age key round-trips with one agent call and no -p (H3)" {
+    agekey
+    run_script --separate-stderr scrypt k test
+    assert_status 0
+    [ "${output}" = "Keyfile is ok!" ]
+    assert_log_has '^\[age\] -a -r '
+    assert_log_has '^\[age\] -d -i '
+    [ "$(grep -c '^\[sshcrypt\] agent-decrypt$' "${STUBLOG}")" = 1 ]
+    assert_log_not ' -p '
+    export AGE_DEC_RC=1
+    run_script scrypt k test
+    assert_status 1
+    assert_output_has "Using the correct key?"
+}
+
+@test "scrypt: as root, age encrypt and decrypt run as the user (H3, F1)" {
+    agekey
+    run_root_pipe data scrypt k encrypt
+    assert_status 0
+    assert_log_order '^\[runuser\]' '^\[age\]'
+    local ct; ct=$(armor 'plain')
+    run_root_pipe -- "${ct}" scrypt k decrypt
+    assert_status 0
+    [ "${output}" = plain ]
+    assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
+    assert_log_order '^\[runuser\]' '^\[age\]'
+}
+
+@test "scrypt: age paths need age; v1 paths and setup-with-existing-key do not (H3)" {
+    agekey
+    run_pipe_without age --separate-stderr data scrypt k encrypt
+    assert_status 1
+    [ "${stderr}" = "ERROR: age not found in PATH." ]
+    run_without age --separate-stderr scrypt k setup
+    assert_status 1
+    [ "${stderr}" = "ERROR: age not found in PATH." ]
+    rm "${K}/k.agekey" "${K}/k.agekey.pub"; key
+    run_pipe_without age data scrypt k encrypt
+    assert_status 0
+    [ "${output}" = data ]
+    run_without age scrypt k setup
+    assert_status 0
 }

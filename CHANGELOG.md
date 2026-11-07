@@ -40,3 +40,14 @@ Every behaviour change is listed here under its commit subject.
   stderr and exits 2 instead of 1 (`secretcrypt`/`sscrypt` used to print
   only the error line), so callers can tell a bad invocation from a failed
   operation. `-h` and `--help` print the usage on stdout.
+- feat: scrypt keys are age identities; encrypt needs no agent, decrypt reads the format per input (BEHAVIOUR CHANGE: new key files, new dependency age) (H3)
+  `scrypt <name> setup` now creates `~/.scrypt/<name>.agekey` (an age
+  identity, encrypted to the ssh-agent) and `<name>.agekey.pub`; it keeps an
+  existing v1 `<name>.scryptkey` untouched. With an age key, `encrypt` runs
+  `age -a -r <recipient>` — no agent call and no secret in any argv — and
+  `decrypt` reads the identity through a file descriptor. A name that only
+  has a v1 key keeps encrypting v1 until `migrate` is run. `decrypt` tells
+  the two ciphertext formats apart per input and names the key file it
+  lacks. `secretcrypt save`/`sscrypt store` therefore store age-armored
+  values once the name has an age key; `load`/`lookup` read either format.
+  Age paths need `age` and `age-keygen`; v1 paths do not.
