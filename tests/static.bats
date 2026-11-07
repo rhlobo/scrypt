@@ -51,7 +51,7 @@ norm(){ sed -e 's/^#//' | tr -s ' \t' '  ' | sed -e 's/^ //' -e 's/ $//' | grep 
 }
 
 @test "static: README covers install, tests and the security model" {
-    for w in lib.sh bin/test.sh hidepid secret-tool sshcrypt '~/.scrypt/<name>.scryptkey' 'no sudo'; do
+    for w in lib.sh bin/test.sh 'scrypt <name> migrate' 'file descriptor' secret-tool sshcrypt '~/.scrypt/<name>.agekey' '~/.scrypt/<name>.scryptkey' 'no sudo'; do
         grep -Fq -- "${w}" "${REPO}/README.md" || { echo "README lacks ${w}" >&2; return 1; }
     done
 }

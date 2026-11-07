@@ -67,14 +67,20 @@ nothing), 2 for a bad invocation (anything that prints the usage block).
 
 ## Security model
 
-- The per-name password is encrypted to your ssh-agent; using it needs both the
-  key file and your agent. Plaintext travels only through pipes; the keyring
-  only ever holds ciphertext.
-- Known exposure: `sshcrypt encrypt|decrypt` only accepts the password as
-  `-p <password>`. For the few milliseconds the call runs, the password is in
-  that process's argv and readable by any local user through `/proc`. Mount
-  `/proc` with `hidepid=invisible` (or `hidepid=2`) to close that window.
-  Removing it needs a different encryption tool and a key-format migration.
+- The per-name age identity is encrypted to your ssh-agent; decrypting needs
+  both the key file and your agent, encrypting needs only the public
+  recipient. Plaintext travels only through pipes; the keyring only ever
+  holds ciphertext.
+- With an age key no secret is ever in a process's argv or environment:
+  `encrypt` uses the recipient, `decrypt` hands the identity to `age -d -i`
+  on a file descriptor. Nothing is readable through `/proc/<pid>/cmdline`.
+- v1 keys (`<name>.scryptkey`) and v1 ciphertexts still go through
+  `sshcrypt encrypt|decrypt -p <password>`, which puts the password in that
+  process's argv for the few milliseconds the call runs, readable by any
+  local user through `/proc`. Run `scrypt <name> migrate` to create the age
+  key — from then on everything new is clean — and pass it the v1 files to
+  re-encrypt; keyring values are re-stored on their next `save`/`store`.
+  (`hidepid` on `/proc` was considered and not adopted.)
 - These tools are meant to run as you, with no sudo needed. The user and home
   come from `_USER`/`_HOME` if set, else `SUDO_USER`, `DOAS_USER`, `logname` or
   `id -un`, with the home from the passwd database. If they do run as root,
