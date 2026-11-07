@@ -31,3 +31,16 @@ setup(){ setup_env; }
     run guard
     assert_status 1
 }
+
+@test "harness: the age stub armors, un-armors and logs the identity it was given" {
+    printf 'AGE-SECRET-KEY-1STUBIDENTITY\n' > "${T}/id"
+    run bash -c 'printf "pt\n\n" | age -a -r age1stubrecipient | age -d -i "$1"; printf x' _ "${T}/id"
+    assert_status 0
+    [ "${output}" = "$(printf 'pt\n\nx')" ]
+    assert_log_has '^\[age\] -a -r age1stubrecipient$'
+    assert_log_has '^\[age-identity\] AGE-SECRET-KEY-1STUBIDENTITY$'
+    run bash -c 'printf "not armored" | age -d -i "$1"' _ "${T}/id"
+    assert_status 1
+    run age-keygen -y </dev/null
+    [ "${output}" = age1stubrecipient ]
+}

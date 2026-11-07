@@ -117,6 +117,44 @@ getent)
     done
     exit 2
     ;;
+age-keygen)
+    # age-keygen        -> identity on stdout (comments + AGE-SECRET-KEY-1…)
+    # age-keygen -y     -> recipient of the identity on stdin
+    [ "${AGEKEYGEN_RC:-0}" -eq 0 ] || { cat >/dev/null; echo "stub: age-keygen failed" >&2; exit "$AGEKEYGEN_RC"; }
+    if [ "${1:-}" = -y ]; then
+        cat >/dev/null
+        printf 'age1stubrecipient\n'
+    else
+        printf '# created: stub\n# public key: age1stubrecipient\nAGE-SECRET-KEY-1STUBIDENTITY\n'
+        echo "Public key: age1stubrecipient" >&2
+    fi
+    ;;
+age)
+    # age -a -r RECIPIENT   -> armored "ciphertext" (base64 of stdin)
+    # age -d -i IDENTITY    -> logs the identity read from IDENTITY (a path,
+    #                          usually /dev/fd/N) and un-armors stdin
+    if [ "${1:-}" = -d ]; then
+        [ "${2:-}" = -i ] || exit 2
+        log "[age-identity] $(tail -1 "$3")"
+        in=$(cat; printf x); in=${in%x}
+        [ "${AGE_DEC_RC:-0}" -eq 0 ] || { echo "stub: age decrypt failed" >&2; exit "$AGE_DEC_RC"; }
+        case "$in" in
+        "-----BEGIN AGE ENCRYPTED FILE-----"*) ;;
+        *) echo "age: error: failed to read header" >&2; exit 1 ;;
+        esac
+        if [ -n "${AGE_DEC_OUT+x}" ]; then
+            printf '%s' "$AGE_DEC_OUT"
+        else
+            printf '%s' "$in" | sed '1d;$d' | base64 -d
+        fi
+    else
+        { [ "${1:-}" = -a ] && [ "${2:-}" = -r ]; } || exit 2
+        [ "${AGE_ENC_RC:-0}" -eq 0 ] || { cat >/dev/null; echo "stub: age encrypt failed" >&2; exit "$AGE_ENC_RC"; }
+        printf -- '-----BEGIN AGE ENCRYPTED FILE-----\n'
+        base64 -w0
+        printf -- '\n-----END AGE ENCRYPTED FILE-----\n'
+    fi
+    ;;
 sudo|doas|losetup)
     echo "STUB: $name must never be called from the test suite" >&2
     exit 99

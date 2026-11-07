@@ -7,7 +7,7 @@ bats_require_minimum_version 1.5.0
 REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
 STUBS="${BATS_TEST_DIRNAME}/stubs/bin"
 STUB_TOOLS=(cryptsetup mount umount mountpoint blkid chown runuser su ssh-add
-            sshcrypt logname getent sudo doas losetup secret-tool)
+            sshcrypt logname getent sudo doas losetup secret-tool age age-keygen)
 
 # Abort unless the sandbox is intact: not real root, stubs first in PATH,
 # HOME/_HOME inside the per-test temp dir, every stubbed tool resolving to
@@ -177,7 +177,7 @@ path_without(){
         [ "$(basename "${t}")" = "${tool}" ] || ln -sf "${t}" "${d}/"
     done
     for t in bash env readlink dirname basename cut id tr head grep awk sed \
-             cat mktemp chmod mv rm od timeout mkdir touch; do
+             cat mktemp chmod mv rm od timeout mkdir touch base64 tail; do
         [ "${t}" = "${tool}" ] && continue
         [ -e "${d}/${t}" ] && continue
         p=$(PATH="${PATH#"${STUBS}":}" command -v "${t}") || continue
