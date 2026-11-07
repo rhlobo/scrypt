@@ -78,3 +78,10 @@ run_as_user(){
         "$@"
     fi
 }
+
+# --- ciphertext format -------------------------------------------------------
+# True when $1 (a file's content, or just its first line) is an ASCII-armored
+# age file; anything else is the v1 sshcrypt base64 format.
+age_armored(){
+    [ "${1%%$'\n'*}" = "-----BEGIN AGE ENCRYPTED FILE-----" ]
+}

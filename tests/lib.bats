@@ -156,3 +156,17 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
     [ -z "${output}" ]
     [ "${stderr}" = "U-BLOCK" ]
 }
+
+# --- ciphertext format detection (H3) -----------------------------------------
+@test "lib: age_armored tells an armored age file from anything else" {
+    lib 'age_armored "$(printf -- "-----BEGIN AGE ENCRYPTED FILE-----\nYWJj\n-----END AGE ENCRYPTED FILE-----\n")"'
+    assert_status 0
+    lib 'age_armored "-----BEGIN AGE ENCRYPTED FILE-----"'
+    assert_status 0
+    lib 'age_armored "YWJjZGVm"'
+    assert_status 1
+    lib 'age_armored ""'
+    assert_status 1
+    lib 'age_armored " -----BEGIN AGE ENCRYPTED FILE-----"'
+    assert_status 1
+}
