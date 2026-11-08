@@ -74,3 +74,7 @@ Every behaviour change is listed here under its commit subject.
   An agent problem used to surface only as "Lookup FAILED... bad lookup
   params?"; scrypt's own reason (agent, wrong key, missing key file) now
   precedes that line.
+- fix: secretcrypt requires the SECRET_ATTRIBUTE argument (BEHAVIOUR CHANGE: usage error, exit 2) (F12)
+  `secretcrypt <key> load` with no attribute used to look up the literal
+  attribute `secretscrypt: ` (and `save` to store under it); all three
+  commands now stop with the usage block.

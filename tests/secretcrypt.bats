@@ -141,3 +141,13 @@ setup(){
     assert_status 1
     [ "${stderr}" = "ERROR: Keyfile not found for 'nokey'." ]
 }
+
+@test "secretcrypt: a missing SECRET_ATTRIBUTE is a usage error, not a lookup of 'secretscrypt: ' (F12)" {
+    for c in save load clear; do
+        run_script --separate-stderr secretcrypt k "${c}"
+        assert_status 2
+        grep -Fq "ERROR: Obligatory 'SECRET_ATTRIBUTE' parameter is missing." <<< "${stderr}"
+        grep -Fq "Usage:" <<< "${stderr}"
+    done
+    assert_log_not '^\[secret-tool\]'
+}

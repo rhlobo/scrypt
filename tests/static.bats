@@ -18,11 +18,6 @@ S=(scrypt secretcrypt sscrypt)
     done
 }
 
-@test "static: secretcrypt has no dead SECRET_ATTRIBUTE check" {
-    run grep -F "SECRET_ATTRIBUTE' parameter is missing" "${REPO}/secretcrypt"
-    assert_status 1
-}
-
 # Leading comment block of a script (after the shebang).
 header(){ sed -n '2,/^[^#]/p' "${REPO}/$1" | grep '^#'; }
 
