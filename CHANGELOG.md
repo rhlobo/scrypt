@@ -61,3 +61,10 @@ Every behaviour change is listed here under its commit subject.
   values, for one); delete it once none are left, and `decrypt` names it if
   that was premature. Keyring values migrate on their next `save`/`store`
   (`secretcrypt <k> load A | secretcrypt <k> save A` does one by hand).
+- fix: a home directory that does not exist is an error (BEHAVIOUR CHANGE: clear ERROR instead of raw tool errors) (F9)
+  A wrong `_HOME` override, or a passwd entry pointing at a missing
+  directory, now stops every script with `ERROR: home directory '<path>' of
+  user '<user>' does not exist` instead of `mkdir`/`cat` failures later.
+- fix: names are matched in the C locale and capped at 127 bytes (BEHAVIOUR CHANGE: longer names are rejected) (F14)
+  `validate_name` no longer depends on the caller's locale for its letter
+  ranges; 127 bytes is the limit shared with dcrypt's device-mapper names.

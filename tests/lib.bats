@@ -68,6 +68,7 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
 @test "resolve_user_home: SUDO_USER, home from getent" {
     unset _USER _HOME
     export SUDO_USER=alice FAKE_USERS=alice
+    mkdir -p "${T}/home-alice"
     rh
     assert_status 0
     [ "${output}" = "alice ${T}/home-alice" ]
@@ -76,6 +77,7 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
 @test "resolve_user_home: DOAS_USER when SUDO_USER is absent" {
     unset _USER _HOME
     export DOAS_USER=bob FAKE_USERS=bob
+    mkdir -p "${T}/home-bob"
     rh
     assert_status 0
     [ "${output}" = "bob ${T}/home-bob" ]
@@ -84,6 +86,7 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
 @test "resolve_user_home: logname when neither sudo nor doas set a user" {
     unset _USER _HOME
     export FAKE_LOGNAME=carol FAKE_USERS=carol
+    mkdir -p "${T}/home-carol"
     rh
     assert_status 0
     [ "${output}" = "carol ${T}/home-carol" ]
@@ -92,6 +95,7 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
 @test "resolve_user_home: an existing _USER wins" {
     unset _HOME
     export _USER=dave SUDO_USER=alice FAKE_USERS="alice dave"
+    mkdir -p "${T}/home-dave"
     rh
     assert_status 0
     [ "${output}" = "dave ${T}/home-dave" ]
@@ -99,6 +103,7 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
 
 @test "resolve_user_home: an existing _HOME wins" {
     export _USER=dave _HOME="${T}/elsewhere" FAKE_USERS=dave
+    mkdir -p "${T}/elsewhere"
     rh
     assert_status 0
     [ "${output}" = "dave ${T}/elsewhere" ]
@@ -115,6 +120,7 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
 @test "resolve_user_home: empty _USER and failing logname fall back to id -un" {
     unset _USER _HOME
     export FAKE_USERS="$(id -un)"
+    mkdir -p "${T}/home-$(id -un)"
     rh
     assert_status 0
     [ "${output}" = "$(id -un) ${T}/home-$(id -un)" ]
@@ -169,4 +175,29 @@ rh(){ lib 'resolve_user_home || exit 1; echo "${_USER} ${_HOME}"'; }
     assert_status 1
     lib 'age_armored " -----BEGIN AGE ENCRYPTED FILE-----"'
     assert_status 1
+}
+
+@test "validate_name: rejects accented letters under a UTF-8 locale and names over 127 bytes (F14)" {
+    local long
+    long=$(printf 'a%.0s' $(seq 1 128))
+    lib "LC_ALL=C.UTF-8 validate_name 'caf\xc3\xa9'"
+    assert_status 1
+    lib "LANG=en_US.UTF-8 validate_name \$'caf\xc3\xa9'"
+    assert_status 1
+    lib "validate_name '${long}'"
+    assert_status 1
+    lib "validate_name '${long%a}'"
+    assert_status 0
+}
+
+@test "resolve_user_home: a _HOME that is not a directory fails with a clear error (F9)" {
+    export _USER=dave _HOME="${T}/nowhere" FAKE_USERS=dave
+    rh
+    assert_status 1
+    [ "${stderr}" = "ERROR: home directory '${T}/nowhere' of user 'dave' does not exist" ]
+    unset _HOME
+    export _USER=ghost FAKE_USERS=ghost
+    rh
+    assert_status 1
+    [ "${stderr}" = "ERROR: home directory '${T}/home-ghost' of user 'ghost' does not exist" ]
 }

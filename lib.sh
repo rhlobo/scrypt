@@ -26,6 +26,10 @@ resolve_user_home(){
         error "cannot resolve home directory for user '${_USER}'"
         return 1
     fi
+    if [ ! -d "${_HOME}" ]; then
+        error "home directory '${_HOME}' of user '${_USER}' does not exist"
+        return 1
+    fi
     export _USER _HOME
 }
 
@@ -60,8 +64,11 @@ require_cmd(){
 
 # --- input validation --------------------------------------------------------
 # A <name> is used as a device-mapper name, a path component and a lookup key.
+# Matched in the C locale, so the ranges are ASCII whatever the caller's
+# locale; at most 127 bytes, device-mapper's name limit.
 validate_name(){
-    [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+    local LC_ALL=C
+    [ "${#1}" -le 127 ] && [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
 }
 
 require_valid_name(){
