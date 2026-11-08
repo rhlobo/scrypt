@@ -84,11 +84,25 @@ armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
     [ "${output}" = filedata ]
 }
 
-@test "scrypt: encrypt with stdin redirected from a file says no input (L4, kept)" {
+@test "scrypt: encrypt and decrypt read stdin redirected from a regular file (T3)" {
     key
     printf 'filedata' > "${T}/in.txt"
     guard
     run "${REPO}/scrypt" k encrypt < "${T}/in.txt"
+    assert_status 0
+    [ "${output}" = filedata ]
+    printf 'ct' > "${T}/in.ct"
+    run --separate-stderr "${REPO}/scrypt" k decrypt < "${T}/in.ct"
+    assert_status 0
+    [ "${output}" = DECRYPTED ]
+}
+
+@test "scrypt: stdin from /dev/null (cron) with no filename still says no input (T3)" {
+    key
+    run_script scrypt k encrypt
+    assert_status 1
+    assert_output_has "No input given!"
+    run_script scrypt k decrypt
     assert_status 1
     assert_output_has "No input given!"
 }

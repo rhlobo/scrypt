@@ -5,7 +5,8 @@
 #     Usage:  scrypt KEYNAME setup|test|encrypt|decrypt
 #
 #             scrypt KEYNAME encrypt|decrypt [filename]
-#             When no data is being piped, checks for filename argument.
+#             Reads a pipe or a file redirected to stdin; otherwise the
+#             filename argument.
 #
 #             scrypt KEYNAME migrate [filename...]
 #             Creates the age key if missing and re-encrypts v1 files in
@@ -32,7 +33,8 @@ _USAGE="
     Usage:  $0 KEYNAME setup|test|encrypt|decrypt
 
             $0 KEYNAME encrypt|decrypt [filename]
-            When no data is being piped, checks for filename argument.
+            Reads a pipe or a file redirected to stdin; otherwise the
+            filename argument.
 
             $0 KEYNAME migrate [filename...]
             Creates the age key if missing and re-encrypts v1 files in
@@ -219,8 +221,9 @@ cmd_encrypt(){
     fi
     pick_encrypt
 
-    # Input: a pipe on stdin, else the filename argument.
-    if [[ -p /dev/stdin ]]; then
+    # Input: a pipe or a regular file on stdin, else the filename argument
+    # (/dev/null, as under cron, is neither: that is an error, not empty input).
+    if [[ -p /dev/stdin || -f /dev/stdin ]]; then
         if ! run_as_user "${_ENC[@]}"; then
             error "Could not encrypt/decrypt... Using the correct key?"
             exit 1
@@ -246,8 +249,9 @@ cmd_decrypt(){
         exit 1
     fi
 
-    # Input: a pipe on stdin, else the filename argument.
-    if [[ -p /dev/stdin ]]; then
+    # Input: a pipe or a regular file on stdin, else the filename argument
+    # (/dev/null, as under cron, is neither: that is an error, not empty input).
+    if [[ -p /dev/stdin || -f /dev/stdin ]]; then
         ct=$(cat; printf x)
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
         ct=$(cat "${_OPTIONAL_FILE}"; printf x)

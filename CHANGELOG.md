@@ -78,3 +78,7 @@ Every behaviour change is listed here under its commit subject.
   `secretcrypt <key> load` with no attribute used to look up the literal
   attribute `secretscrypt: ` (and `save` to store under it); all three
   commands now stop with the usage block.
+- feat: scrypt reads stdin redirected from a regular file (BEHAVIOUR CHANGE: `scrypt k encrypt < file` works) (T3)
+  Only a pipe used to count as input; a regular file on stdin now does too.
+  A pipe still wins over a filename argument, and stdin from `/dev/null`
+  (cron) with no filename is still "No input given!".
