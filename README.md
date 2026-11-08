@@ -89,6 +89,10 @@ nothing), 2 for a bad invocation (anything that prints the usage block).
   handed to that user. The agent socket must survive the privilege change:
   with sudo, `Defaults env_keep += "SSH_AUTH_SOCK"`; with doas,
   `permit setenv { SSH_AUTH_SOCK } <user> as root`.
+- Do not add a `NOPASSWD` (sudo) or `nopass` (doas) rule for these scripts.
+  The key name, the input and the environment (`_USER`, `_HOME`) are under
+  the caller's control, and the scripts are not written to be a privilege
+  boundary.
 
 ## Tests
 
