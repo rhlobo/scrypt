@@ -7,6 +7,7 @@ setup(){
     setup_env
     export SUDO_USER=alice FAKE_USERS="alice bob"
     K="${T}/home-alice/.scrypt"
+    mkdir -p "${T}/home-alice"
 }
 
 key(){ mkdir -p "${K}"; printf 'masterblob' > "${K}/k.scryptkey"; }
@@ -131,6 +132,7 @@ armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
 
 @test "scrypt: an inherited _USER is honoured" {
     export _USER=bob
+    mkdir -p "${T}/home-bob"
     run_script scrypt k setup
     assert_status 0
     [ -s "${T}/home-bob/.scrypt/k.agekey" ]
@@ -138,6 +140,7 @@ armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
 
 @test "scrypt: an inherited _HOME is honoured" {
     export _HOME="${T}/elsewhere"
+    mkdir -p "${T}/elsewhere"
     run_script scrypt k setup
     assert_status 0
     [ -s "${T}/elsewhere/.scrypt/k.agekey" ]
