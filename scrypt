@@ -50,16 +50,19 @@ _USAGE="
 #    from a process substitution inside the child
 #  - v1 encrypt/decrypt: $1 v1 key; the password is substituted inside the
 #    child shell (sshcrypt takes it only as -p: see README)
+# Each child asks the agent exactly once and exits 3 when the agent cannot
+# unlock the key, so that the caller can tell an agent problem from a wrong
+# key without a separate probe call (one agent prompt per operation).
 # shellcheck disable=SC2016
 _KEYGEN_SH='umask 077; id=$(age-keygen 2>/dev/null) || exit 1; printf "%s\n" "$id" | sshcrypt agent-encrypt > "$1" || exit 1; printf "%s\n" "$id" | age-keygen -y > "$2" && chmod 644 "$2"'
 # shellcheck disable=SC2016
 _AGE_ENCRYPT_SH='age -a -r "$(cat "$1")"'
 # shellcheck disable=SC2016
-_AGE_DECRYPT_SH='age -d -i <(sshcrypt agent-decrypt < "$1")'
+_AGE_DECRYPT_SH='id=$(sshcrypt agent-decrypt < "$1") || exit 3; age -d -i <(printf "%s\n" "$id")'
 # shellcheck disable=SC2016
-_ENCRYPT_SH='sshcrypt encrypt -p "$(sshcrypt agent-decrypt < "$1")"'
+_ENCRYPT_SH='pw=$(sshcrypt agent-decrypt < "$1") || exit 3; sshcrypt encrypt -p "$pw"'
 # shellcheck disable=SC2016
-_DECRYPT_SH='sshcrypt decrypt -p "$(sshcrypt agent-decrypt < "$1")"'
+_DECRYPT_SH='pw=$(sshcrypt agent-decrypt < "$1") || exit 3; sshcrypt decrypt -p "$pw"'
 
 
 # --- functions ---------------------------------------------------------------
@@ -74,12 +77,18 @@ random_password(){
 use_age(){ [[ -f "${_AGEKEY}" ]]; }
 have_key(){ use_age || [[ -f "${_KEYFILE}" ]]; }
 
-# Fails unless the agent can decrypt the v1 key file.
-check_agent(){
-    if ! run_as_user sshcrypt agent-decrypt < "${_KEYFILE}" &> /dev/null; then
-        error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
-        exit 1
-    fi
+# Reports a failed encrypt/decrypt from its exit status(es) and exits 1:
+# 3 anywhere means the agent could not unlock the key.
+fail_crypt(){
+    local rc
+    for rc in "$@"; do
+        if [[ "${rc}" -eq 3 ]]; then
+            error "Could not encrypt/decrypt... Does ssh-agent have the identity loaded?"
+            exit 1
+        fi
+    done
+    error "Could not encrypt/decrypt... Using the correct key?"
+    exit 1
 }
 
 # Sets _ENC to the encrypt command for the active key.
@@ -88,7 +97,6 @@ pick_encrypt(){
         require_cmd age
         _ENC=(bash -c "${_AGE_ENCRYPT_SH}" bash "${_AGEKEY_PUB}")
     else
-        check_agent
         _ENC=(bash -c "${_ENCRYPT_SH}" bash "${_KEYFILE}")
     fi
 }
@@ -107,7 +115,6 @@ pick_decrypt(){
             error "v1 ciphertext, but ${_KEYFILE} is missing (removed too early?)."
             exit 1
         fi
-        check_agent
         _DEC=(bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}")
     fi
 }
@@ -206,12 +213,14 @@ cmd_test(){
     else
         _DEC=(bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}")
     fi
-    if random_password | run_as_user "${_ENC[@]}" | run_as_user "${_DEC[@]}" > /dev/null; then
+    local rcs
+    random_password | run_as_user "${_ENC[@]}" | run_as_user "${_DEC[@]}" > /dev/null
+    rcs=("${PIPESTATUS[@]}")
+    if [[ "${rcs[1]}" -eq 0 && "${rcs[2]}" -eq 0 ]]; then
         echo "Keyfile is ok!"
         exit 0
     fi
-    error "Could not encrypt/decrypt... Using the correct key?"
-    exit 1
+    fail_crypt "${rcs[1]}" "${rcs[2]}"
 }
 
 cmd_encrypt(){
@@ -224,15 +233,9 @@ cmd_encrypt(){
     # Input: a pipe or a regular file on stdin, else the filename argument
     # (/dev/null, as under cron, is neither: that is an error, not empty input).
     if [[ -p /dev/stdin || -f /dev/stdin ]]; then
-        if ! run_as_user "${_ENC[@]}"; then
-            error "Could not encrypt/decrypt... Using the correct key?"
-            exit 1
-        fi
+        run_as_user "${_ENC[@]}" || fail_crypt $?
     elif [[ -f "${_OPTIONAL_FILE}" ]]; then
-        if ! run_as_user "${_ENC[@]}" < "${_OPTIONAL_FILE}"; then
-            error "Could not encrypt/decrypt... Using the correct key?"
-            exit 1
-        fi
+        run_as_user "${_ENC[@]}" < "${_OPTIONAL_FILE}" || fail_crypt $?
     else
         error "No input given! Nothing was piped and no filename was provided..."
         exit 1
@@ -261,10 +264,7 @@ cmd_decrypt(){
     fi
     ct="${ct%x}"
     pick_decrypt "${ct}"
-    if ! printf '%s' "${ct}" | run_as_user "${_DEC[@]}"; then
-        error "Could not encrypt/decrypt... Using the correct key?"
-        exit 1
-    fi
+    printf '%s' "${ct}" | run_as_user "${_DEC[@]}" || fail_crypt "${PIPESTATUS[1]}"
     exit 0
 }
 

@@ -82,3 +82,10 @@ Every behaviour change is listed here under its commit subject.
   Only a pipe used to count as input; a regular file on stdin now does too.
   A pipe still wins over a filename argument, and stdin from `/dev/null`
   (cron) with no filename is still "No input given!".
+- fix: scrypt asks the agent once per operation and tells an agent failure from a wrong key (BEHAVIOUR CHANGE: fewer agent prompts; different error line) (T11)
+  v1 `encrypt`/`decrypt` used to probe the agent first and then ask it
+  again inside the real call (`test`: three times); with an agent that
+  confirms each use that meant two or three prompts. Each operation now
+  asks once (`test`: twice, once per direction). When the agent cannot
+  unlock the key — v1 or age — the error is "Does ssh-agent have the
+  identity loaded?"; any other failure stays "Using the correct key?".

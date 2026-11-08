@@ -225,9 +225,9 @@ armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
     run_root_pipe data scrypt k encrypt
     assert_status 0
     [ "${output}" = data ]
-    assert_log_has '^\[runuser\] -u alice -- bash -c sshcrypt encrypt -p '
+    assert_log_has '^\[runuser\] -u alice -- bash -c .*sshcrypt encrypt -p '
     assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
-    [ "$(grep -c '^\[runuser\]' "${STUBLOG}")" = 2 ]
+    [ "$(grep -c '^\[runuser\]' "${STUBLOG}")" = 1 ]
 }
 
 @test "scrypt: as root, decrypt from a file talks to the agent as the user (F1)" {
@@ -236,7 +236,7 @@ armor(){ printf '%s' "$1" | age -a -r age1stubrecipient; : > "${STUBLOG}"; }
     run_root scrypt k decrypt "${T}/in.enc"
     assert_status 0
     [ "${output}" = DECRYPTED ]
-    assert_log_has '^\[runuser\] -u alice -- bash -c sshcrypt decrypt -p '
+    assert_log_has '^\[runuser\] -u alice -- bash -c .*sshcrypt decrypt -p '
     assert_log_order '^\[runuser\]' '^\[sshcrypt\]'
 }
 
@@ -449,8 +449,9 @@ v1_files(){ key; export SC_DEC_OUT=plain; printf 'v1ct' > "${T}/f1"; printf 'v1c
     run_pipe --separate-stderr data scrypt k encrypt
     assert_status 1
     [ -z "${output}" ]
-    [ "${stderr}" = "ERROR: Could not encrypt/decrypt... Does ssh-agent have the identity loaded?" ]
+    grep -Fq "ERROR: Could not encrypt/decrypt... Does ssh-agent have the identity loaded?" <<< "${stderr}"
     assert_log_not '^\[sshcrypt\] encrypt'
+    [ "$(grep -c '^\[sshcrypt\] agent-decrypt$' "${STUBLOG}")" = 1 ]
 }
 
 @test "scrypt: decrypt reads a file argument" {
@@ -460,4 +461,41 @@ v1_files(){ key; export SC_DEC_OUT=plain; printf 'v1ct' > "${T}/f1"; printf 'v1c
     assert_status 0
     [ "${output}" = DECRYPTED ]
     assert_log_has '^\[sshcrypt\] decrypt -p masterblob$'
+}
+
+# --- one agent call per operation (T11) ------------------------------------------
+@test "scrypt: v1 encrypt, decrypt and test ask the agent once per call, not once more to check it (T11)" {
+    key
+    run_pipe data scrypt k encrypt
+    assert_status 0
+    [ "$(grep -c '^\[sshcrypt\] agent-decrypt$' "${STUBLOG}")" = 1 ]
+    : > "${STUBLOG}"
+    run_pipe ct scrypt k decrypt
+    assert_status 0
+    [ "$(grep -c '^\[sshcrypt\] agent-decrypt$' "${STUBLOG}")" = 1 ]
+    : > "${STUBLOG}"
+    run_script scrypt k test
+    assert_status 0
+    [ "$(grep -c '^\[sshcrypt\] agent-decrypt$' "${STUBLOG}")" = 2 ]
+}
+
+@test "scrypt: an agent that cannot unlock the age key is reported as an agent problem, for decrypt and test (T11)" {
+    agekey
+    export SC_AGENT_DEC_RC=1
+    run_pipe --separate-stderr -- "$(armor hi)" scrypt k decrypt
+    assert_status 1
+    [ -z "${output}" ]
+    grep -Fq "ERROR: Could not encrypt/decrypt... Does ssh-agent have the identity loaded?" <<< "${stderr}"
+    assert_log_not '^\[age\] -d'
+    run_script --separate-stderr scrypt k test
+    assert_status 1
+    grep -Fq "Does ssh-agent have the identity loaded?" <<< "${stderr}"
+}
+
+@test "scrypt: a v1 test whose agent fails says so (T11)" {
+    key
+    export SC_AGENT_DEC_RC=1
+    run_script --separate-stderr scrypt k test
+    assert_status 1
+    grep -Fq "Does ssh-agent have the identity loaded?" <<< "${stderr}"
 }
