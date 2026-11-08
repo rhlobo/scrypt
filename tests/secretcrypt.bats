@@ -123,3 +123,14 @@ setup(){
     assert_status 1
     assert_log_has '^\[secret-tool\] store '
 }
+
+@test "secretcrypt: a name that has only an age key is accepted (H3)" {
+    rm -f "${K}/k.scryptkey"
+    printf 'AGE-SECRET-KEY-1STUBIDENTITY\n' > "${K}/k.agekey"; printf 'age1stubrecipient\n' > "${K}/k.agekey.pub"
+    run_pipe secret secretcrypt k save a
+    assert_status 0
+    assert_log_has "^\\[secret-tool-stdin\\] -----BEGIN AGE ENCRYPTED FILE-----\$"
+    run_script --separate-stderr secretcrypt nokey load a
+    assert_status 1
+    [ "${stderr}" = "ERROR: Keyfile not found for 'nokey'." ]
+}

@@ -49,7 +49,9 @@ Every behaviour change is listed here under its commit subject.
   has a v1 key keeps encrypting v1 until `migrate` is run. `decrypt` tells
   the two ciphertext formats apart per input and names the key file it
   lacks. `secretcrypt save`/`sscrypt store` therefore store age-armored
-  values once the name has an age key; `load`/`lookup` read either format.
+  values once the name has an age key; `load`/`lookup` read either format,
+  and both tools accept a name that has only an age key (a name set up after
+  this change has no `.scryptkey` at all).
   Age paths need `age` and `age-keygen`; v1 paths do not.
 - feat: scrypt migrate re-encrypts v1 files to the age format (BEHAVIOUR CHANGE: new command) (H3)
   `scrypt <name> migrate [file…]` creates `<name>.agekey` if it is missing,

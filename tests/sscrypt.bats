@@ -102,3 +102,11 @@ setup(){
     assert_status 0
     [ "${output}" = DECRYPTED ]
 }
+
+@test "sscrypt: a name that has only an age key is accepted (H3)" {
+    rm -f "${K}/k.scryptkey"
+    printf 'AGE-SECRET-KEY-1STUBIDENTITY\n' > "${K}/k.agekey"; printf 'age1stubrecipient\n' > "${K}/k.agekey.pub"
+    run_pipe secret sscrypt k store --label=l a b
+    assert_status 0
+    assert_log_has "^\\[secret-tool-stdin\\] -----BEGIN AGE ENCRYPTED FILE-----\$"
+}
