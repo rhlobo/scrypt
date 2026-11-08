@@ -21,7 +21,7 @@ for f in "${files[@]}"; do
 done
 
 echo "== shellcheck"
-if ! shellcheck -s bash "${files[@]}"; then
+if ! shellcheck -s bash "${files[@]}" tests/helpers.bash tests/stubs/stub; then
     echo "shellcheck: FAILED"
     rc=1
 fi

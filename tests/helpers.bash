@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154,SC2016  # status/output/stderr come from bats' run; the single-quoted pipe snippets are run by bash -c
 # Shared bats helpers. Every test calls setup_env (via setup()) and runs the
 # scripts only through the wrappers below, which re-check the sandbox first.
 
@@ -6,7 +7,7 @@ bats_require_minimum_version 1.5.0
 
 REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
 STUBS="${BATS_TEST_DIRNAME}/stubs/bin"
-STUB_TOOLS=(cryptsetup mount umount mountpoint blkid chown runuser su ssh-add
+STUB_TOOLS=(cryptsetup mount umount mountpoint blkid chown runuser ssh-add
             sshcrypt logname getent sudo doas losetup secret-tool age age-keygen)
 
 # Abort unless the sandbox is intact: not real root, stubs first in PATH,

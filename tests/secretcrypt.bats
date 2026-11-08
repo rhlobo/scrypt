@@ -116,3 +116,10 @@ setup(){
     assert_status 0
     [ "${output}" = DECRYPTED ]
 }
+
+@test "secretcrypt: a failing secret-tool store exits 1" {
+    export ST_RC=1
+    run_pipe --separate-stderr secret secretcrypt k save a
+    assert_status 1
+    assert_log_has '^\[secret-tool\] store '
+}

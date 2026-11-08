@@ -95,10 +95,6 @@ runuser)
     shift
     exec "$@"
     ;;
-su)
-    # su USER -c STRING
-    exec bash -c "$3"
-    ;;
 logname)
     if [ -n "${FAKE_LOGNAME:-}" ]; then
         echo "$FAKE_LOGNAME"

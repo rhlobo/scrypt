@@ -427,3 +427,23 @@ v1_files(){ key; export SC_DEC_OUT=plain; printf 'v1ct' > "${T}/f1"; printf 'v1c
     grep -Fq "v1 ciphertext, but ${K}/k.scryptkey is missing" <<< "${stderr}"
     [ "$(cat "${T}/f1")" = v1ct ]
 }
+
+# --- paths verified by hand during the review (F3) ------------------------------
+@test "scrypt: an agent that cannot decrypt the v1 key is reported as an agent problem" {
+    key
+    export SC_AGENT_DEC_RC=1
+    run_pipe --separate-stderr data scrypt k encrypt
+    assert_status 1
+    [ -z "${output}" ]
+    [ "${stderr}" = "ERROR: Could not encrypt/decrypt... Does ssh-agent have the identity loaded?" ]
+    assert_log_not '^\[sshcrypt\] encrypt'
+}
+
+@test "scrypt: decrypt reads a file argument" {
+    key
+    printf 'ct' > "${T}/in.ct"
+    run_script --separate-stderr scrypt k decrypt "${T}/in.ct"
+    assert_status 0
+    [ "${output}" = DECRYPTED ]
+    assert_log_has '^\[sshcrypt\] decrypt -p masterblob$'
+}
