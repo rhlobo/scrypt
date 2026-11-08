@@ -32,12 +32,19 @@ setup(){
     assert_log_not '^\[sshcrypt\] decrypt'
 }
 
-@test "secretcrypt: a failed decrypt fails loudly (fixed M2)" {
+@test "secretcrypt: a failed decrypt fails loudly, with scrypt's own reason first (fixed M2, F11)" {
     export SC_DEC_RC=1
     run_script --separate-stderr secretcrypt k load a
     assert_status 1
     [ -z "${output}" ]
-    [ "${stderr}" = "ERROR: Lookup FAILED... bad lookup params?" ]
+    [ "${stderr}" = "$(printf 'stub: decrypt failed\nERROR: Could not encrypt/decrypt... Using the correct key?\nERROR: Lookup FAILED... bad lookup params?')" ]
+}
+
+@test "secretcrypt: an agent problem on load is reported as such, not as bad params (F11)" {
+    export SC_AGENT_DEC_RC=1
+    run_script --separate-stderr secretcrypt k load a
+    assert_status 1
+    grep -Fq "Does ssh-agent have the identity loaded?" <<< "${stderr}"
 }
 
 @test "secretcrypt: clear" {

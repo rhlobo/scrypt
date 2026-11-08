@@ -70,3 +70,7 @@ Every behaviour change is listed here under its commit subject.
 - fix: names are matched in the C locale and capped at 127 bytes (BEHAVIOUR CHANGE: longer names are rejected) (F14)
   `validate_name` no longer depends on the caller's locale for its letter
   ranges; 127 bytes is the limit shared with dcrypt's device-mapper names.
+- fix: secretcrypt load and sscrypt lookup pass scrypt's stderr through (BEHAVIOUR CHANGE: extra ERROR lines on a failed decrypt) (F11)
+  An agent problem used to surface only as "Lookup FAILED... bad lookup
+  params?"; scrypt's own reason (agent, wrong key, missing key file) now
+  precedes that line.
