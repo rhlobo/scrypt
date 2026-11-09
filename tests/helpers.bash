@@ -185,7 +185,7 @@ path_without(){
         [ "$(basename "${t}")" = "${tool}" ] || ln -sf "${t}" "${d}/"
     done
     for t in bash env readlink dirname basename cut id tr head grep awk sed \
-             cat mktemp chmod mv rm od timeout mkdir touch base64 tail; do
+             cat mktemp chmod mv rm od timeout mkdir touch base64 tail sha256sum; do
         [ "${t}" = "${tool}" ] && continue
         [ -e "${d}/${t}" ] && continue
         p=$(PATH="${PATH#"${STUBS}":}" command -v "${t}") || continue

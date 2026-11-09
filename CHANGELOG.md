@@ -89,3 +89,11 @@ Every behaviour change is listed here under its commit subject.
   asks once (`test`: twice, once per direction). When the agent cannot
   unlock the key — v1 or age — the error is "Does ssh-agent have the
   identity loaded?"; any other failure stays "Using the correct key?".
+- fix: scrypt migrate preserves NUL bytes in binary files (BEHAVIOUR CHANGE: a binary v1 file is no longer corrupted; two v1 decrypts per file) (H3)
+  The first `migrate` captured the v1 plaintext in a shell variable, which
+  drops NUL bytes (bash prints "ignored null byte in input" when it does),
+  and its read-back check compared two equally stripped copies. The
+  plaintext now flows from the v1 decryption straight into the age
+  encryption through a pipe, and the check compares SHA-256 digests of both
+  files' decryptions. A file migrated with the earlier version that printed
+  that warning must be restored from a copy and migrated again.

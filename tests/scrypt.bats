@@ -387,7 +387,8 @@ v1_files(){ key; export SC_DEC_OUT=plain; printf 'v1ct' > "${T}/f1"; printf 'v1c
     [ "$(cat "${T}/f2")" = "$(printf 'plain' | age -a -r age1stubrecipient)" ]
     [ "$(cat "${T}/f3")" = "$(printf 'other' | age -a -r age1stubrecipient)" ]
     [ -z "$(ls "${T}"/*.new 2>/dev/null)" ]
-    [ "$(grep -c '^\[sshcrypt\] decrypt -p masterblob$' "${STUBLOG}")" = 2 ]
+    # two v1 decrypts per file: one feeds the age encryption, one the read-back digest
+    [ "$(grep -c '^\[sshcrypt\] decrypt -p masterblob$' "${STUBLOG}")" = 4 ]
     [ "$(grep -c '^\[age\] -d -i ' "${STUBLOG}")" = 2 ]
     assert_output_has "migrated ${T}/f1"
     assert_output_has "${K}/k.scryptkey kept"
@@ -498,4 +499,16 @@ v1_files(){ key; export SC_DEC_OUT=plain; printf 'v1ct' > "${T}/f1"; printf 'v1c
     run_script --separate-stderr scrypt k test
     assert_status 1
     grep -Fq "Does ssh-agent have the identity loaded?" <<< "${stderr}"
+}
+
+@test "scrypt: migrate preserves NUL bytes in a binary v1 file (H3 fix)" {
+    key
+    printf 'v1ct' > "${T}/bin"
+    export SC_DEC_NUL=1
+    run_script --separate-stderr scrypt k migrate "${T}/bin"
+    assert_status 0
+    assert_output_has "migrated ${T}/bin"
+    ! grep -q 'null byte' <<< "${stderr}"
+    [ "$(head -1 "${T}/bin")" = "-----BEGIN AGE ENCRYPTED FILE-----" ]
+    cmp <(age -d -i <(printf 'AGE-SECRET-KEY-1STUBIDENTITY\n') < "${T}/bin") <(printf 'a\0b\0c')
 }

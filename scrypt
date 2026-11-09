@@ -144,13 +144,23 @@ cmd_setup(){
     exit 0
 }
 
-# Re-encrypts one v1 file to the age format: decrypt v1, encrypt into
-# <file>.new (same mode and owner), read <file>.new back and compare, then
-# move it over. The original is never touched unless the copy read back
-# identical. The plaintext passes through a shell variable (bash cannot
-# hold NUL bytes). Age files are skipped.
+# Prints the SHA-256 of a command's stdout; fails if the command or the
+# hash fails. Lets two decryptions be compared without the plaintext ever
+# passing through a shell variable (bash drops NUL bytes from those).
+digest(){
+    local rcs
+    "$@" | sha256sum
+    rcs=("${PIPESTATUS[@]}")
+    [[ "${rcs[0]}" -eq 0 && "${rcs[1]}" -eq 0 ]]
+}
+
+# Re-encrypts one v1 file to the age format: decrypt v1 straight into the
+# age encryption of <file>.new (a pipe, so binary data survives; same mode
+# and owner), then decrypt both files and compare their digests; only then
+# move the new file over. The original is never touched unless the copy
+# read back identical. Age files are skipped.
 migrate_file(){
-    local f="$1" pt chk
+    local f="$1" h1 h2
     if [[ ! -f "${f}" ]]; then
         error "File not found: ${f}"
         return 1
@@ -162,22 +172,19 @@ migrate_file(){
         error "cannot migrate ${f}: v1 ciphertext, but ${_KEYFILE} is missing."
         return 1
     fi
-    if ! pt=$(run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" < "${f}" && printf x); then
-        error "cannot migrate ${f}: v1 decryption failed; original kept."
-        return 1
-    fi
-    pt="${pt%x}"
-    if ! ( umask 077; printf '%s' "${pt}" | run_as_user bash -c "${_AGE_ENCRYPT_SH}" bash "${_AGEKEY_PUB}" > "${f}.new" ); then
+    if ! ( umask 077; run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" < "${f}" |
+           run_as_user bash -c "${_AGE_ENCRYPT_SH}" bash "${_AGEKEY_PUB}" > "${f}.new" ); then
         rm -f "${f}.new"
-        error "cannot migrate ${f}: age encryption failed; original kept."
+        error "cannot migrate ${f}: v1 decryption or age encryption failed; original kept."
         return 1
     fi
     chmod --reference="${f}" "${f}.new"
     if [[ ${EUID} -eq 0 ]]; then
         chown --reference="${f}" "${f}.new"
     fi
-    chk=$(run_as_user bash -c "${_AGE_DECRYPT_SH}" bash "${_AGEKEY}" < "${f}.new" && printf x)
-    if [[ "${chk}" != "${pt}x" ]]; then
+    h1=$(digest run_as_user bash -c "${_DECRYPT_SH}" bash "${_KEYFILE}" < "${f}") || h1=fail1
+    h2=$(digest run_as_user bash -c "${_AGE_DECRYPT_SH}" bash "${_AGEKEY}" < "${f}.new") || h2=fail2
+    if [[ "${h1}" != "${h2}" ]]; then
         rm -f "${f}.new"
         error "cannot migrate ${f}: the re-encrypted file does not read back; original kept."
         return 1
